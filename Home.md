@@ -19,6 +19,33 @@ This wiki is for the material that is looked *up*.
 | [Metrics](Metrics) | The full Prometheus surface, the three worth paging on, and why alerting on *absence* matters as much as on age. |
 | [Troubleshooting](Troubleshooting) | Symptom first. Mostly refusals rather than faults — the tool declining to do something quietly wrong. |
 
+## What sits in front of this
+
+This reads a folder. Filling that folder is a separate job, done by whatever
+already manages your estate, and the shape of it differs by tool:
+
+```
+  deployment tool          the machine                the folder            this
+  runs loadbearer   ->   writes --output    ->    one file per run    ->   index -> dashboard
+                          (local, fixed)            (source of truth)      (derived)
+                                     \______ something has to move it ______/
+```
+
+**That middle arrow is not free**, and it is where estates differ.
+`loadbearer` spawns no process and makes no network call — it writes a file
+locally and stops — so the copy is always somebody else's step:
+
+| Tool | How the file gets to the folder |
+| --- | --- |
+| **PDQ** | A **Pull File** step after the run. The worked example in loadbearer's wiki is this shape. |
+| **Intune** | No equivalent step exists — a script or Win32 app runs on the device and nothing collects a file back. **The script does the copy itself**, which makes the run context and the share's permissions the thing to get right: as SYSTEM it reaches a share as the *machine* account. [Written up here](https://github.com/issinoho/loadbearer/wiki/Fleet-Deployment#intune-and-anything-else-with-no-pull-file-step), and marked untested. |
+| **Ansible / Salt / Puppet** | A fetch task after the run, which is the PDQ shape by another name. |
+| **GPO startup script** | Same as Intune: the script writes the destination. |
+
+Whichever it is, this end does not change — machines are identified from what
+is *inside* each document, so filenames carry no meaning and the transport is
+yours to choose.
+
 ## Elsewhere
 
 - **[Fleet Deployment](https://github.com/issinoho/loadbearer/wiki/Fleet-Deployment)**

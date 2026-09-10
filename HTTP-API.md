@@ -38,7 +38,7 @@ dashboard's filter row, because the dashboard is just calling this:
 | `since_days` | `since_days=30` | Only machines measured within this many days. |
 | `tags` | `tags=site=glasgow,ring=canary` | Only machines carrying all of these `--tag` labels. |
 | `cohort` | `cohort=<cohort id>` | Only members of one hardware-and-configuration group. |
-| `q` | `q=thinkpad` | Substring match on hostname, serial, asset tag or CPU model. |
+| `q` | `q=thinkpad` | Substring match on hostname, serial, asset tag, CPU model, and any tag **value**. Not tag keys — searching `site` should not return every machine that has one. |
 | `flag` | `flag=stale` | Only machines carrying that [finding code](Findings). |
 
 ```

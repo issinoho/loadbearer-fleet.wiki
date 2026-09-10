@@ -145,6 +145,33 @@ Error: reading the collection folder \\fileserver\loadbearer — if this is a
 At startup that is reported and survived rather than fatal, so the dashboard
 comes up and tells you.
 
+### The folder is genuinely empty — nothing is arriving
+
+A readable folder with no files in it is a **collection** problem, not a
+problem here, and the log says `seen=0` rather than erroring. Work backwards
+along the chain:
+
+- **Did the run happen?** `loadbearer` has gates that decline to run and
+  **exit 0** doing it — on battery, machine busy, measured recently. A
+  deployment report full of successes is consistent with nothing having been
+  benchmarked. Its diagnostic log says which gate declined.
+- **Did the run produce a file?** A declined run writes none, so any copy step
+  guarded on nothing will either fail or silently copy an old file.
+- **Did the copy happen, and as whom?** This is the usual answer, and it
+  depends on the tool. PDQ and Ansible have a collect step; **Intune does not**
+  — a script there has to write the destination itself, and as SYSTEM it
+  reaches a share as the *machine* account, so a share ACL you tested
+  interactively can fail for every device. See
+  [What sits in front of this](Home) and loadbearer's
+  [Intune notes](https://github.com/issinoho/loadbearer/wiki/Fleet-Deployment#intune-and-anything-else-with-no-pull-file-step).
+- **Are the files named something this reads?** `scan` only picks up `.json`
+  and `.json.gz`. A collector writing `.json.tmp`, or leaving a partial file
+  under another extension, contributes nothing and says nothing.
+
+`scan_files_seen` in [Metrics](Metrics) is the number to watch: it counts what
+was *found*, so seen=0 separates "nothing arrived" from "what arrived was
+rejected".
+
 ### Nothing has a peer group
 
 A cohort needs `min_cohort` (4) machines with the same **CPU and the same
