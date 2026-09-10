@@ -16,7 +16,7 @@ a reverse proxy in front of it.
 | --- | --- | --- | --- |
 | `GET` | `/` | anyone who can reach the port | The dashboard. HTML, with the CSS, JS and icon served from the same binary. |
 | `GET` | `/api/health` | anyone | `ok`, as `text/plain`. No index read, no authentication — for a load balancer or a container probe. |
-| `GET` | `/api/me` | anyone | Who the caller is, their role and their tag scopes. Answers "am I signed in" without leaking anything about the fleet. |
+| `GET` | `/api/me` | viewer | Who the caller is, their role and their tag scopes. `401` when not signed in, which is how the dashboard knows to send you to the login page. |
 | `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings, thresholds. |
 | `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, every subtest of its latest run. `404` if the key is not in the caller's view. |
 | `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for a viewer. |
@@ -67,7 +67,9 @@ is `HttpOnly`, `SameSite=Lax`, and `Secure` when `public_url` is https. A
 restart signs everyone out; against a provider they are already signed in to
 that is one redirect they will barely notice.
 
-`GET /api/me` on an unauthenticated loopback instance:
+`GET /api/me` with `auth.mode = "none"` — the stand-in principal, which is why
+the header says "Local access" rather than implying somebody signed in. With
+sign-in configured, the same request without a session is a `401`:
 
 ```json
 {
@@ -83,8 +85,7 @@ that is one redirect they will barely notice.
 ```
 
 `authenticated: false` with `role: admin` is the honest description of
-`auth.mode = "none"` — and why the dashboard header says "Local access" rather
-than implying somebody signed in.
+`auth.mode = "none"`: nobody signed in, and everybody is an administrator.
 
 ## Errors
 
