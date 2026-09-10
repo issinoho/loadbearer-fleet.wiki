@@ -244,7 +244,20 @@ session_hours = 8
 # claims - those come from the token configuration on the app registration
 # rather than from a scope - so leave it empty unless your provider says
 # otherwise.
+#
+# A self-hosted provider usually does need one. Authelia emits `groups` only
+# when the groups scope is asked for:  extra_scopes = ["groups"]
 extra_scopes = []
+
+# Extra certificate authorities to trust when contacting the provider, as a PEM
+# file. Only needed where the provider's certificate is signed by a CA that is
+# not publicly trusted - a self-hosted one behind an internal CA, usually.
+#
+# This trusts a built-in root set and does not read the machine's trust store,
+# so installing the CA on the server has no effect and this is the only way to
+# add it. Added to the built-in roots, not instead of them.
+#
+# ca_bundle = 'PUT-THE-PATH-TO-YOUR-CA-BUNDLE-HERE'
 
 [log]
 # "text" for a console, "json" for a log collector.
