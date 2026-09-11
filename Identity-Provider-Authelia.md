@@ -37,8 +37,7 @@ identity_providers:
         token_endpoint_auth_method: 'none'
         authorization_policy: 'two_factor'
         claims_policy: 'fleet'
-        consent_mode: 'pre-configured'
-        pre_configured_consent_duration: '1M'
+        consent_mode: 'implicit'
         redirect_uris:
           - 'https://fleet.example.com/auth/callback'
         scopes: ['openid', 'profile', 'email', 'groups']
@@ -51,17 +50,33 @@ Five of those lines decide whether this works, or works pleasantly:
   `groups` out and you sign in successfully and match no grant; leave the other
   three out and it works but labels you with your UUID subject. **No equivalent
   exists before 4.39**; on an older version, upgrading is the fix.
-- **`consent_mode: 'pre-configured'`.** Authelia's default is to ask on every
-  single sign-in. Nothing here sends `prompt=consent` — the screen is the
-  provider's choice, and this is the field that changes it. `implicit` skips it
-  altogether, which is defensible when the same team runs both ends. You are
-  still asked **once** in `pre-configured` mode: the decision is recorded on
-  first use, for the duration, and is revocable from Authelia's own settings.
+- **`consent_mode: 'implicit'`.** Authelia's default is to ask on every single
+  sign-in. Nothing here sends `prompt=consent` — the screen is the provider's
+  choice, and this is the field that changes it. `implicit` skips it
+  altogether, which is defensible when the same team runs both ends: a consent
+  screen protects a user from a third-party application, and there is no third
+  party here.
 
-  The duration is Authelia's own notation — `1M` is a month, `1w` a week —
-  and **a spelled-out value like `'1 month'` does not parse.** It fails as a
-  YAML error rather than as a bad value, which sends you looking for a
-  syntax mistake you did not make.
+  **`pre-configured` is the tidier answer and it does not work on 4.39.25.** It
+  asks once and remembers the decision for
+  `pre_configured_consent_duration`, which is what you want — but a subject's
+  *first* authorization fails:
+
+  ```
+  error updating oauth2 consent session (authorized  'false') with id '92'
+    ... for subject '6b3c7d06-…': no rows affected
+  ```
+
+  which reaches the user as a **Sign-in failed — Could not save the consent
+  session** page. Seen three times on three different subjects, once each, and
+  a retry always works — so it is survivable, and it is still the first thing
+  every new person sees. `implicit` has no consent session to save and cannot
+  fail this way.
+
+  If you do use `pre-configured`, its duration is Authelia's own notation —
+  `1M` is a month, `1w` a week — and **a spelled-out value like `'1 month'`
+  does not parse.** It fails as a YAML error rather than as a bad value, which
+  sends you looking for a syntax mistake you did not make.
 - **`token_endpoint_auth_method: 'none'`.** The code exchange arrives with no
   client secret. Get this wrong and it fails *after* the user has
   authenticated, which is a confusing place to land.
@@ -200,21 +215,35 @@ sign-in down rather than merely failing to send. Test from the host that will
 be doing the sending, not from your laptop:
 
 ```bash
-curl --url 'smtp://mail.smtp2go.com:2525' --ssl-reqd \
-  --mail-from 'auth@example.com' --mail-rcpt 'you@example.com' \
-  --user 'SMTP-USERNAME:SMTP-PASSWORD' -T - <<'EOF'
+for p in 587 2525 8025 25; do
+  printf '%s: ' "$p"
+  timeout 20 curl -s --url "smtp://mail.smtp2go.com:$p" --ssl-reqd \
+    --mail-from 'auth@example.com' --mail-rcpt 'you@example.com' \
+    --user 'SMTP-USERNAME:SMTP-PASSWORD' -T - <<'EOF' && echo OK || echo FAIL
 From: Authelia <auth@example.com>
 To: You <you@example.com>
 Subject: SMTP test
 
 If this arrives, the credentials and the sender verification are both good.
 EOF
+done
 ```
 
 That proves three things at once: the credentials, the sender domain being
-verified at the provider, and the port not being blocked outbound. On SMTP2GO
-the credential is an **SMTP user** created in the dashboard, not your account
-login, and the sender domain has to be verified before anything will send.
+verified at the provider, and which ports are actually usable from here. On
+SMTP2GO the credential is an **SMTP user** created in the dashboard, not your
+account login, and the sender domain has to be verified before anything will
+send.
+
+**Try every port, not just one.** SMTP2GO answers STARTTLS on 587, 2525, 8025
+and 25, and implicit TLS on 465, 8465 and 443 — and networks filter them
+inconsistently. On the network this was deployed on, 465 and 443 were blocked
+outright, 587 and 8025 and 25 were clean, and **2525 was the worst of both
+worlds**: it connected often enough to pass the startup check and then timed
+out mid-conversation when real mail was sent, against three different SMTP2GO
+endpoints. A port that works in a one-off test is not the same as a port that
+works. Prefer **587**; it is the standard submission port and the least likely
+to be treated oddly.
 
 And take a copy first, so a failed boot is one command to undo:
 
@@ -231,7 +260,8 @@ entirely rather than joining it:
 notifier:
   disable_startup_check: false
   smtp:
-    address: 'submission://mail.smtp2go.com:2525'
+    address: 'submission://mail.smtp2go.com:587'
+    timeout: '30 seconds'
     sender: 'Authelia <auth@example.com>'
     identifier: 'auth.example.com'
     username: 'SMTP-USERNAME'
@@ -242,6 +272,9 @@ notifier:
   `port:`; this version wants the URL, and the scheme decides the TLS:
   `submission://` is STARTTLS (what `--ssl-reqd` proved above),
   `submissions://` is implicit TLS on 465, `smtp://` is neither.
+- **`timeout:` defaults to five seconds**, which is tight for any path that is
+  ever marginal — and the symptom when it is too short is not a timeout
+  message at boot but `i/o timeout` on real sends, hours later.
 - **The password goes in a file**, beside the other secrets, never on a command
   line where it lands in shell history:
 
@@ -254,23 +287,35 @@ notifier:
   `read -rsp` does not echo, and `printf '%s'` leaves no trailing newline in
   the secret.
 
-### How to tell the check actually ran
+### Reading the startup check
 
 ```bash
 docker compose restart authelia
 docker compose logs --tail 12 authelia
 ```
 
-There is no line that says "mail is configured". What says it is **the gap**:
+There is no line that says "mail is configured". **The tell is that it starts
+at all** — with `disable_startup_check: false` a server it cannot reach stops
+Authelia booting, so `Startup complete` is the success signal.
+
+What the *gap* tells you is something else, and it is worth a look:
 
 ```
-13:37:40  Storage schema is already up to date
+13:37:40  Storage schema is already up to date     ← on 2525
 13:37:45  Startup complete
+
+15:18:57  Storage schema is already up to date     ← on 587
+15:18:58  Startup complete
 ```
 
-Five seconds between those two is Authelia dialling the mail server. Before the
-notifier was configured they landed in the same second. If it cannot connect
-you get an error and no `Startup complete` at all — and then:
+That is how long the dial took. A healthy one is under a second. **Five seconds
+is a warning**, not a success — on this deployment it was the marginal port
+announcing itself hours before anyone noticed mail failing, and it was read as
+"the check ran" rather than "the check struggled". If the gap is long, change
+the port before you trust it.
+
+If it cannot connect at all you get an error and no `Startup complete` — and
+then:
 
 ```bash
 sudo cp config/configuration.yml.pre-smtp config/configuration.yml
@@ -361,6 +406,22 @@ away for every future user.
 page use **Reset password?** to set their own. Their first sign-in then walks
 them through enrolling a TOTP device. Nothing for you to fetch or forward —
 which is what the mail configuration above buys.
+
+> **If their mail is scanned, the reset link may not survive the journey.**
+> Those links are single-use, and corporate mail security follows links in
+> messages to check them — so the scanner spends the token and the human gets
+> `the token has been revoked`. This is not theoretical: of two users invited
+> on the same domain within minutes of each other, the one who opened his mail
+> immediately got in, and the one who did not found the link already dead.
+>
+> There is nothing to configure in Authelia for this. Either have the scanner
+> leave your provider's hostname alone, which is an IT request, or **set the
+> initial password yourself** — hash it as in step 1, put it straight in
+> `users_database.yml`, and give it to them out of band to change once they are
+> in. Onboarding then depends on nothing surviving a mail gateway.
+>
+> **TOTP enrolment is unaffected.** That step sends a one-time *code*, and a
+> scanner cannot spend a code by fetching a URL.
 
 **6. Check it landed.**
 
