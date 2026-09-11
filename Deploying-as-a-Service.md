@@ -110,12 +110,23 @@ steps 2 and 3.
 
 ```bash
 sudo loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service unit \
-  | sudo tee /etc/systemd/system/loadbearer-fleet.service
+  > /tmp/loadbearer-fleet.service \
+  && sudo install -m 644 /tmp/loadbearer-fleet.service \
+       /etc/systemd/system/loadbearer-fleet.service
 
 sudo systemctl daemon-reload
 sudo systemctl enable --now loadbearer-fleet
 systemctl status loadbearer-fleet --no-pager
 ```
+
+**Not `| sudo tee`, and this is worth the extra line.** `tee` truncates its
+target before the command on the left has produced anything, so a
+`service unit` that *refuses* — a missing `[log] file`, a config path it will
+not accept — leaves a **zero-length** unit file behind. systemd reads a
+zero-length unit as *masked*, so the next `systemctl start` answers
+`Unit loadbearer-fleet.service is masked` and whatever unit was there is gone.
+The `&&` means a refusal leaves the installed unit untouched. If it has already
+happened, `sudo rm` the empty file and `daemon-reload` to unmask.
 
 Two lines worth reading before enabling:
 
@@ -137,13 +148,83 @@ The log rotates daily with the date appended, so it is `fleet.log.2026-09-11`
 rather than `fleet.log`. The first line of every run names the build, which is
 what lets a line from six weeks ago be attributed to the binary that wrote it.
 
+## Moving a by-hand setup into place
+
+Most people meet this runbook *after* running it by hand for a while — an
+unpacked tarball in a home directory, a config beside it, and a `serve` command
+in a terminal. Almost nothing about that survives becoming a service, because
+`ProtectHome=yes` makes a home directory invisible rather than merely
+unreadable. Four things move, in this order:
+
+```bash
+pgrep -af loadbearer-fleet          # find the by-hand copy and stop it
+kill <pid>                          # or the port stays busy, and preflight says so
+```
+
+**The binary**, per step 1 — and it matters that this happens before the unit
+is generated, because `ExecStart` is whichever binary printed it.
+
+**The config**, out of your home directory:
+
+```bash
+sudo install -m 640 -o root -g loadbearer-fleet \
+  ~/loadbearer-fleet-*/fleet.toml /etc/loadbearer-fleet/fleet.toml
+```
+
+`640 root:loadbearer-fleet` because the service reads it as that account and
+nobody else needs to. Then **make every path in it absolute.** A relative
+`index = 'fleet-index.db'` resolves *beside the config file*, so it silently
+becomes `/etc/loadbearer-fleet/fleet-index.db` and the service needs write
+access to its own config directory — don't grant that, set the path:
+
+```toml
+[server]
+index = '/var/lib/loadbearer-fleet/fleet-index.db'
+archive_dir = '/var/lib/loadbearer-fleet/archive'
+collection_dir = '/srv/loadbearer/collection'
+
+[log]
+file = '/var/log/loadbearer-fleet/fleet.log'
+```
+
+**The index**, which is worth carrying rather than rebuilding:
+
+```bash
+sudo install -m 640 -o loadbearer-fleet -g loadbearer-fleet \
+  ~/loadbearer-fleet-*/fleet-index.db /var/lib/loadbearer-fleet/fleet-index.db
+```
+
+It is derived data, but only as far as the collection folder still holds every
+run. If your collector writes one file per machine — `hostname.json`, over and
+over — then the index is the *only* record of anything earlier, and rebuilding
+from the folder throws that history away.
+
+**The collection folder**, if it is somewhere the service is about to use for
+its own data. Keeping results in `/var/lib/loadbearer-fleet` works, but that
+directory is where the index and the archive go, and an `archive/` inside a
+scanned folder is confusing to read later. Give the results their own place:
+
+```bash
+sudo mkdir -p /srv/loadbearer/collection
+sudo mv /var/lib/loadbearer-fleet/*.json /srv/loadbearer/collection/
+```
+
+Then whatever writes those files needs its destination updated —
+`crontab -l` and `systemctl list-timers` will find it if it is scheduled.
+Nothing here ever deletes from a collection folder, and neither should you
+until the index has seen what is in it.
+
+Finish with `service preflight`, then step 6.
+
 ## Upgrading
 
 ```bash
 sudo systemctl stop loadbearer-fleet
 sudo install -m 755 ./loadbearer-fleet /usr/local/bin/loadbearer-fleet
 sudo loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service unit \
-  | sudo tee /etc/systemd/system/loadbearer-fleet.service
+  > /tmp/loadbearer-fleet.service \
+  && sudo install -m 644 /tmp/loadbearer-fleet.service \
+       /etc/systemd/system/loadbearer-fleet.service
 sudo systemctl daemon-reload && sudo systemctl start loadbearer-fleet
 ```
 

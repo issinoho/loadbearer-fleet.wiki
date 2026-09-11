@@ -98,6 +98,26 @@ If you got past that and it still won't start, the log is the first place to
 look. It rotates daily with the date appended, so the file is
 `fleet.log.2026-09-10` rather than `fleet.log`.
 
+### `Unit loadbearer-fleet.service is masked`
+
+A zero-length unit file, which systemd treats as masked. It is what
+`service unit | sudo tee /etc/systemd/system/…` leaves behind when the generate
+*fails*: `tee` truncates its target before the left-hand command has produced
+anything, so a refusal — a missing `[log] file`, a config path it will not
+accept — wipes the unit and replaces it with nothing.
+
+```bash
+ls -l /etc/systemd/system/loadbearer-fleet.service   # 0 bytes confirms it
+sudo rm /etc/systemd/system/loadbearer-fleet.service
+sudo systemctl daemon-reload
+```
+
+Then regenerate it with the pattern from
+[Deploying as a service](Deploying-as-a-Service#6-the-unit), which writes a
+temporary file first and only installs it on success. A genuine `systemctl mask`
+looks the same from the error message but is a symlink to `/dev/null` rather
+than an empty file, and `systemctl unmask` is the cure for that one.
+
 ### It starts by hand but not as a service
 
 Almost always a path. **Windows starts a service in `System32` and systemd in
@@ -136,6 +156,13 @@ This reads the ID token and never calls userinfo, so a claim that only appears
 at userinfo is invisible here. Add them at the provider — on Authelia that is a
 claims policy, on Keycloak a mapper with *Add to ID token* set. The
 [Authelia page](Identity-Provider-Authelia) has the exact block.
+
+**Then two restarts, or it will look as though nothing happened.** The provider
+has to re-read its own configuration — on Authelia in Docker that is
+`docker compose restart authelia`, because `up -d` does not notice an edit to a
+bind-mounted file — and the dashboard has to be restarted as well, since the
+claims are read once, when the session is created. An existing session keeps
+whatever it was given.
 
 Nothing is broken in the meantime: the role and the scopes come from the group
 claim, not from the name.
