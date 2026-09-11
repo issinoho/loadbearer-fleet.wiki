@@ -27,6 +27,7 @@ systemd in `/`:
 | [`report`](#loadbearer-fleet-report) | Executive summary, cohorts and red flags across the whole index. |
 | [`serve`](#loadbearer-fleet-serve) | Serve the web dashboard. |
 | [`forget`](#loadbearer-fleet-forget) | Remove a machine from the index, and the documents archived for it. |
+| [`compare`](#loadbearer-fleet-compare) | Compare two to four runs head to head. |
 | [`backup`](#loadbearer-fleet-backup) | Take a consistent copy of the index, safe to run while it is serving. |
 | [`init-config`](#loadbearer-fleet-init-config) | Print a starter configuration file, placeholders included. |
 | [`reference`](#loadbearer-fleet-reference) | Print the command-line and configuration reference as Markdown. |
@@ -50,6 +51,10 @@ Index a folder of result files, then report what it found.
 | Argument | Required | What it is |
 | --- | --- | --- |
 | `DIR` | yes | Folder to walk. A local path or a UNC share. |
+
+| Option | What it does |
+| --- | --- |
+| `--reindex` | Re-read every document, including the ones already indexed. A scan skips a file whose contents it has seen before, which is what keeps a large share cheap to rescan — and what stops a field this version records from ever appearing for an older run. This rebuilds those runs from the same documents. Slower, and safe to repeat. |
 
 ## `loadbearer-fleet status`
 
@@ -91,6 +96,20 @@ For a decommissioned machine, or a removal request. Deleting its result file fro
 | Option | What it does |
 | --- | --- |
 | `--dry-run` | Say what would go, change nothing. |
+
+## `loadbearer-fleet compare`
+
+Compare two to four runs head to head.
+
+The verdict comes from raw metrics rather than from scores, so it does not depend on the baseline anything was graded against — which is what makes it usable across machines measured months apart. Anything that would make the numbers mean something else is left out and named: a subtest missing a direction, a peak against a median, a component that is measured but never graded.
+
+| Argument | Required | What it is |
+| --- | --- | --- |
+| `MACHINE\|RUN` | no | Machines, or run ids. A bare number is a run id; anything else is a machine name, meaning its most recent run. Name the same machine twice with two run ids to compare it against its own past. |
+
+| Option | What it does |
+| --- | --- |
+| `--json` | Emit the whole comparison as JSON, the same shape `/api/compare` sends. |
 
 ## `loadbearer-fleet backup`
 

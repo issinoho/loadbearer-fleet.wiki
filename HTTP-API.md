@@ -19,6 +19,7 @@ a reverse proxy in front of it.
 | `GET` | `/api/me` | viewer | Who the caller is, their role and their tag scopes. `401` when not signed in, which is how the dashboard knows to send you to the login page. |
 | `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings, thresholds. |
 | `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, every subtest of its latest run. `404` if the key is not in the caller's view. |
+| `GET` | `/api/compare` | viewer | Two to four runs head to head. `?runs=4,2` by run id, or `?keys=a,b` for the latest run of each. See [below](#comparing-runs). |
 | `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for a viewer. |
 | `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`. See [Metrics](Metrics). |
 | `GET` | `/auth/login` | anyone | Starts the OIDC redirect. `?next=` is honoured only if it stays on this site. |
@@ -86,6 +87,73 @@ sign-in configured, the same request without a session is a `401`:
 
 `authenticated: false` with `role: admin` is the honest description of
 `auth.mode = "none"`: nobody signed in, and everybody is an administrator.
+
+## Comparing runs
+
+```
+GET /api/compare?runs=4,2          two runs, by id
+GET /api/compare?runs=4,2,7        up to four
+GET /api/compare?keys=SN-A,SN-B    the latest run of each machine
+```
+
+Every subtest the runs share gets a **direction-adjusted ratio to the first
+run**, and those roll up by geometric mean into a figure per component and one
+overall. It is built from raw metrics, not from scores, so it does not depend
+on the baseline or curve anything was graded against — two machines measured
+eight months apart still compare.
+
+The order matters: the first run is the reference, and every ratio is against
+it. Over `1.00×` is better *whichever way the metric runs*, so a latency that
+halved reads as `2.00×` exactly like a throughput that doubled.
+
+```json
+{
+  "schema": "loadbearer-fleet.compare/1",
+  "runs": [ { "run_id": 4, "label": "FLEET-WIN-01", "taken_at": "...", "comparability": {...} } ],
+  "coverage": { "compared": 27, "left_out": 6 },
+  "warnings": ["cpu/int_scale_8 is not in every run — left out."],
+  "components": [
+    { "id": "cpu", "label": "CPU", "graded": true, "rel": [1.0, 0.55],
+      "subtests": [ { "id": "int_single", "direction": "higher_is_better",
+                      "values": [16016, 11414], "rel": [1.0, 0.71], "scored": true } ] }
+  ],
+  "overall": { "rel": [1.0, 0.83], "ranking": [0, 1], "summary": "FLEET-WIN-01 leads by 21% …" }
+}
+```
+
+**What it refuses to compare, and why.** Each of these would produce a
+confident number that means nothing, so the subtest is dropped and named in
+`warnings` rather than guessed at:
+
+| | |
+| --- | --- |
+| A subtest with no recorded `direction` | A ratio has no sign without it. Runs indexed before 0.5.3 have none — `scan --reindex` fills them in from the documents. |
+| A peak against a median | `representative` says which statistic a value is. Mixing them measures the statistic, not the machine. An *absent* one is a median: the field arrived in loadbearer 1.5.0 and everything older was one. |
+| A subtest not in every run | Different loadbearer versions measure different things. |
+
+**`graded` decides what counts.** Network and GPU are measured, shown with
+their own ratios, and kept out of the overall figure — they depend on the host,
+its drivers and whatever the network is doing. A verdict that counted them
+would disagree with the scores on the same page.
+
+**`coverage` is how much the verdict rests on.** A comparison can legitimately
+end up with two shared measurements out of thirty, and that result should not
+read like one built on all thirty — so the counts travel with it and the
+`summary` says so in words when the basis is thin.
+
+**Authorization.** Run ids are small integers a caller can guess, so each one
+is resolved to its machine and that machine looked up in the caller's *own*
+view. A run belonging to a machine outside their scope is `404`, the same
+answer as one that does not exist. The request's own shape — two to four,
+no repeats — is judged first, so "that is too many runs" cannot leak as "no
+such run".
+
+The same thing at a prompt, for scripting or a diff between two servers:
+
+```bash
+loadbearer-fleet compare FLEET-WIN-01 FLEET-LNX-01
+loadbearer-fleet compare 4 2 --json
+```
 
 ## Errors
 
