@@ -22,6 +22,9 @@ identity_providers:
       fleet:
         id_token:
           - 'groups'
+          - 'name'
+          - 'preferred_username'
+          - 'email'
     clients:
       - client_id: 'loadbearer-fleet'
         client_name: 'loadbearer-fleet'
@@ -31,17 +34,24 @@ identity_providers:
         token_endpoint_auth_method: 'none'
         authorization_policy: 'two_factor'
         claims_policy: 'fleet'
+        consent_mode: 'pre-configured'
+        pre_configured_consent_duration: '1 month'
         redirect_uris:
           - 'https://fleet.example.com/auth/callback'
         scopes: ['openid', 'profile', 'email', 'groups']
 ```
 
-Four of those lines decide whether this works at all:
+Five of those lines decide whether this works, or works pleasantly:
 
-- **`claims_policies` with `id_token: [groups]`.** Without it Authelia sends
-  `groups` to userinfo only, and this never calls userinfo — so you sign in
-  successfully and match no grant. **No equivalent exists before 4.39**; on an
-  older version, upgrading is the fix.
+- **`claims_policies` with those four claims in the `id_token`.** Authelia sends
+  them to userinfo only by default, and this never calls userinfo. Leave
+  `groups` out and you sign in successfully and match no grant; leave the other
+  three out and it works but labels you with your UUID subject. **No equivalent
+  exists before 4.39**; on an older version, upgrading is the fix.
+- **`consent_mode: 'pre-configured'`.** Authelia's default is to ask on every
+  single sign-in. Nothing here sends `prompt=consent` — the screen is the
+  provider's choice, and this is the field that changes it. `implicit` skips it
+  altogether, which is defensible when the same team runs both ends.
 - **`token_endpoint_auth_method: 'none'`.** The code exchange arrives with no
   client secret. Get this wrong and it fails *after* the user has
   authenticated, which is a confusing place to land.
@@ -123,6 +133,9 @@ loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml check-auth
 Then sign in. If you are refused, the count tells you which side: `0 group(s)`
 means `claims_policies` did not take; any other number means it did and
 `fleet-admins` does not match `users_database.yml`.
+
+If you get in but the banner names you with a UUID, the policy is carrying
+`groups` and not the other three. The sign-in log line says as much.
 
 ## The proxy, which is where two whole evenings go
 

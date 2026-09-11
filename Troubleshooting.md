@@ -119,6 +119,72 @@ sc stop loadbearer-fleet
 sc start loadbearer-fleet
 ```
 
+## Signing in
+
+### The banner shows a UUID instead of a name
+
+The dashboard labels the session with the best human-readable claim the **ID
+token** carried: `name`, then `preferred_username`, then `email`. A UUID means
+none of the three arrived, and the sign-in log line says so:
+
+```
+WARN the ID token carried no name, preferred_username or email claim, so the
+     dashboard can only label this session with the subject.
+```
+
+This reads the ID token and never calls userinfo, so a claim that only appears
+at userinfo is invisible here. Add them at the provider — on Authelia that is a
+claims policy, on Keycloak a mapper with *Add to ID token* set. The
+[Authelia page](Identity-Provider-Authelia) has the exact block.
+
+Nothing is broken in the meantime: the role and the scopes come from the group
+claim, not from the name.
+
+### Sign out appears to do nothing
+
+If it puts you straight back on the dashboard, check where you landed. A
+successful sign-out ends at **`/auth/signed-out`**, a page that says so.
+
+Signing out ends *this dashboard's* session only — signing you out of the
+identity provider as well would sign you out of everything else that uses it,
+which is not this tool's decision to make. So the provider still has a session
+of its own, and signing back in may not ask for a password. That is single
+sign-on working, not the button failing.
+
+To prove the session really ended, sign out and then request the API directly:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' --cookie "lbf_session=<the old value>" \
+  https://fleet.example.com/api/snapshot
+```
+
+`401` is the answer you want. Sessions are held server-side and keyed by the
+hash of the token, so ending one invalidates every copy of the cookie rather
+than just the one in that browser.
+
+Versions before 0.5.0 redirected to `/` instead, which needs a session — so the
+browser was sent on to the provider, came straight back with a new one, and the
+button genuinely did nothing.
+
+### The consent screen appears every time
+
+That is the provider's choice, not a request from here: this sends no
+`prompt=consent`, and asks for the same three or four scopes every time.
+
+On **Authelia**, a client's default consent mode is explicit, so it asks on
+every sign-in. Remember the decision instead:
+
+```yaml
+      - client_id: 'loadbearer-fleet'
+        consent_mode: 'pre-configured'
+        pre_configured_consent_duration: '1 month'
+```
+
+`implicit` skips the screen altogether, which is reasonable for a dashboard
+where the client and the provider are run by the same team. Either way it is
+one field on the client, and the user can still revoke a pre-configured consent
+from Authelia's own settings.
+
 ## The numbers
 
 ### The dashboard is empty right after an upgrade

@@ -26,15 +26,18 @@ Per-provider specifics: **[Authelia](Identity-Provider-Authelia)**,
 | Redirect URI | `{public_url}/auth/callback`, matched byte for byte |
 | Scopes | `openid profile email`, plus anything in `extra_scopes` |
 | Roles | from a claim in the **ID token** |
+| Names | `name`, `preferred_username` or `email`, also from the ID token — a session with none of them is labelled with its subject |
 | Certificate | verified against a **built-in** root set, not the machine's trust store |
 
 Two of those are the ones that cost people time.
 
-### Groups must be in the ID token
+### Claims must be in the ID token
 
-**This reads the ID token and never calls the userinfo endpoint.** A `groups`
-claim that only appears at userinfo is invisible: you sign in successfully and
-match no grant.
+**This reads the ID token and never calls the userinfo endpoint.** A claim that
+only appears at userinfo is invisible here. For `groups` that means you sign in
+successfully and match no grant; for `name`, `preferred_username` and `email`
+it means the banner labels you with your subject, which on most providers is a
+UUID. The sign-in log line says which happened.
 
 On **Entra** that means a token-configuration change and no scope. On a
 **self-hosted** provider it usually means the opposite — a scope to request the
@@ -104,6 +107,25 @@ empty dashboard. Authenticating is not being authorized.
 That `invalid_scope` row is the distinction worth knowing: the `scopes` check
 asks what the *provider* offers, and the authorization probe asks what this
 *client* is allowed. They fail differently and mean different things.
+
+## Signing out, and the consent screen
+
+Two behaviours that get reported as faults here and are the provider's to
+decide.
+
+**Sign out ends this dashboard's session only.** It lands on
+`/auth/signed-out`, which says so. Signing the user out of the provider as well
+would sign them out of everything else that uses it, so this does not do that —
+which means signing back in may not ask for a password. The session itself is
+genuinely gone: it is held server-side and keyed by the hash of the cookie, so
+every copy of that cookie is dead, whichever browser holds it.
+
+**A consent screen on every sign-in is a client setting.** Nothing here sends
+`prompt=consent`, and the scope list does not change between sign-ins. Entra
+records consent once per user by default; Authelia asks every time until the
+client says
+[otherwise](Identity-Provider-Authelia); Keycloak has *Consent required* per
+client.
 
 ## Entra ID
 
