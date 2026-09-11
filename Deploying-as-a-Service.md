@@ -50,6 +50,20 @@ unreadable, so a path there fails as though it had never been created.
 `service unit` refuses to print a unit for such a config rather than letting
 you discover that.
 
+**If you want people to submit results through the dashboard**, add one more —
+and it goes inside the collection folder, which is where the configuration
+insists it lives:
+
+```bash
+sudo mkdir -p /srv/loadbearer/collection/uploaded
+sudo chown loadbearer-fleet: /srv/loadbearer/collection/uploaded
+```
+
+Note the ownership: the collection folder itself only has to be *readable* by
+the service, but this one is written to. It is also the one directory whose
+absence fails late — not at startup, but the first time somebody uploads — so
+`service preflight` checks it too.
+
 ## 4. The configuration
 
 ```bash
@@ -69,6 +83,10 @@ public_url = "https://fleet.example.com"
 collection_dir = '/srv/loadbearer/collection'
 index = '/var/lib/loadbearer-fleet/fleet-index.db'
 archive_dir = '/var/lib/loadbearer-fleet/archive'
+
+# Only if you want results submitted through the dashboard. It has to sit
+# inside collection_dir, and the server refuses to start if it does not.
+upload_dir = '/srv/loadbearer/collection/uploaded'
 
 [log]
 file = '/var/log/loadbearer-fleet/fleet.log'

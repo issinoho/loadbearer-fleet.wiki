@@ -228,6 +228,20 @@ index = "fleet-index.db"
 #
 # archive_dir = 'PUT-THE-PATH-FOR-THE-DOCUMENT-ARCHIVE-HERE'
 
+# Optional, and off unless set: where results submitted through the dashboard
+# are written. Without it nobody can upload, whatever their role says.
+#
+# It must sit *inside* collection_dir, and is refused at load if it does not.
+# An uploaded result has to become an ordinary file in the folder that gets
+# scanned - anywhere else and it exists only in the index, so the rebuild this
+# documentation calls safe would quietly destroy it. Files are named by the
+# SHA-256 of their contents, never by anything the uploader sent.
+#
+# Uploading also needs a grant with role = "contributor" or "admin", and the
+# service account needs write access to this directory.
+#
+# upload_dir = 'PUT-THE-PATH-FOR-UPLOADED-RESULTS-HERE'
+
 # How often to re-read the collection folder by itself. This is what makes it a
 # service rather than a command: a dashboard that only refreshes when somebody
 # happens to click is out of date exactly when nobody is looking at it. Zero
@@ -334,6 +348,14 @@ role = "admin"    # read the dashboard, and trigger a rescan
 [[auth.grants]]
 group = "PUT-THE-GROUP-YOUR-FLEET-VIEWERS-ARE-IN-HERE"
 role = "viewer"   # read the dashboard
+
+# The three roles nest: a contributor does everything a viewer does and may
+# also submit results; an admin does everything a contributor does and may also
+# trigger a rescan.
+#
+# [[auth.grants]]
+# group = "PUT-THE-GROUP-THAT-MAY-SUBMIT-RESULTS-HERE"
+# role = "contributor"
 
 # A team that should only see its own site. Tags come from loadbearer's --tag,
 # so this only means anything if your deployment tool sets them.

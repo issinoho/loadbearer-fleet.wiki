@@ -20,6 +20,7 @@ a reverse proxy in front of it.
 | `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings, thresholds. |
 | `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, every subtest of its latest run. `404` if the key is not in the caller's view. |
 | `GET` | `/api/compare` | viewer | Two to four runs head to head. `?runs=4,2` by run id, or `?keys=a,b` for the latest run of each. See [below](#comparing-runs). |
+| `POST` | `/api/upload` | **contributor** | Submit one result document. See [below](#submitting-a-result). |
 | `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for a viewer. |
 | `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`. See [Metrics](Metrics). |
 | `GET` | `/auth/login` | anyone | Starts the OIDC redirect. `?next=` is honoured only if it stays on this site. |
@@ -154,6 +155,79 @@ The same thing at a prompt, for scripting or a diff between two servers:
 loadbearer-fleet compare FLEET-WIN-01 FLEET-LNX-01
 loadbearer-fleet compare 4 2 --json
 ```
+
+## Submitting a result
+
+```bash
+curl -sS https://fleet.example.com/api/upload \
+  -H 'Content-Type: application/json' \
+  --data-binary @SGS-D47TDY3-20260911T163000.json
+```
+
+```json
+{ "outcome": "added", "machine_key": "SN-WIN-0001", "hostname": "FLEET-WIN-01" }
+```
+
+`outcome` is `added` or **`already indexed`** — and the second is a normal
+answer rather than a failure. Ingest is idempotent by content, so sending the
+same document twice is a question already answered. That makes retrying safe:
+a client that is unsure whether its last attempt landed can simply send again.
+
+**Four things have to be true**, checked in this order — cheapest and least
+revealing first:
+
+| | |
+| --- | --- |
+| The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
+| The caller may upload | `contributor` or `admin`. `403` |
+| The body is `application/json` | A cross-origin form can only send urlencoded, multipart or plain text, so this is the second lock after `SameSite=Lax`. `400` |
+| It parses, and it is in scope | A document that is not a `loadbearer.result/1` is refused in the parser's own words, before a byte of it is written. `400`, or `403` for a scope |
+
+The body is capped at **16 MB**, the same limit the scanner applies to a file
+on disk. A result is about 40 KB.
+
+### Where it goes, and why that matters
+
+An uploaded document becomes **an ordinary file in the collection folder**,
+under `upload_dir`, which configuration requires to sit inside it. That is not
+tidiness: the index is derived and
+[documented as safe to delete](https://github.com/issinoho/loadbearer-fleet#upgrading),
+so an upload stored anywhere else would be destroyed by a rebuild. Inside the
+folder, a rescan finds it again like any other result.
+
+The filename is built from the **document**, never from the request:
+
+```
+FLEET-WIN-01-20260911T163000-de1af510.json
+```
+
+Hostname, the document's own timestamp, and eight characters of the content
+hash. A hostname is attacker-controlled text, so everything that is not plainly
+a filename character becomes a hyphen — `../../etc/cron.d/x` produces a
+hyphenated string that stays exactly where it was put.
+
+### Scope applies to writing as well as reading
+
+A contributor whose grant carries `tags` may only submit results carrying those
+tags. It is the same `scopes_allow` that decides which machines they can *see*,
+called from both places, so the two can never drift apart.
+
+Two consequences worth knowing before you rely on it:
+
+- **A scoped contributor must submit tagged results.** An untagged document
+  matches no scope and is refused — if authority is defined by a tag, something
+  carrying none cannot be shown to be yours. Whoever runs loadbearer has to
+  pass `--tag`.
+- **It is containment, not prevention.** The tags are checked against what the
+  uploader sent, so a Glasgow contributor can still fabricate a machine tagged
+  `site=glasgow`. What this stops is them reaching Edinburgh. An unscoped
+  contributor is unconstrained, as an empty scope means the whole fleet
+  everywhere else.
+
+`uploaded_by` and `uploaded_at` are recorded against the run and shown on the
+drilldown. **They do not survive an index rebuild** and cannot — afterwards the
+run arrived as a file like any other. The durable record is the log line
+written at the time, which names the subject and the machine.
 
 ## Errors
 
