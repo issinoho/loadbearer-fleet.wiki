@@ -35,7 +35,7 @@ identity_providers:
         authorization_policy: 'two_factor'
         claims_policy: 'fleet'
         consent_mode: 'pre-configured'
-        pre_configured_consent_duration: '1 month'
+        pre_configured_consent_duration: '1M'
         redirect_uris:
           - 'https://fleet.example.com/auth/callback'
         scopes: ['openid', 'profile', 'email', 'groups']
@@ -51,7 +51,14 @@ Five of those lines decide whether this works, or works pleasantly:
 - **`consent_mode: 'pre-configured'`.** Authelia's default is to ask on every
   single sign-in. Nothing here sends `prompt=consent` — the screen is the
   provider's choice, and this is the field that changes it. `implicit` skips it
-  altogether, which is defensible when the same team runs both ends.
+  altogether, which is defensible when the same team runs both ends. You are
+  still asked **once** in `pre-configured` mode: the decision is recorded on
+  first use, for the duration, and is revocable from Authelia's own settings.
+
+  The duration is Authelia's own notation — `1M` is a month, `1w` a week —
+  and **a spelled-out value like `'1 month'` does not parse.** It fails as a
+  YAML error rather than as a bad value, which sends you looking for a
+  syntax mistake you did not make.
 - **`token_endpoint_auth_method: 'none'`.** The code exchange arrives with no
   client secret. Get this wrong and it fails *after* the user has
   authenticated, which is a confusing place to land.
@@ -90,8 +97,22 @@ Validate before restarting — that command knows your version's schema:
 
 ```bash
 docker compose run --rm authelia authelia validate-config --config /config/configuration.yml
-docker compose up -d
+docker compose restart authelia
 ```
+
+**`restart`, not `up -d`.** Compose recreates a container when the *compose
+file* changes, and the configuration is a bind-mounted file it knows nothing
+about — so `up -d` reports everything up to date and leaves Authelia running
+the config it read at startup. Every symptom you were trying to fix is still
+there, and nothing tells you why.
+`docker inspect -f '{{.State.StartedAt}}' authelia` is the one-line check that
+your edit is actually in effect.
+
+**And when it does report an error, the line number is not a line in your
+file.** The `jwks` template expands the whole PEM key inline, so everything
+below it shifts down by the length of the key — a 75-line file reporting an
+error at line 110 is pointing about 35 lines higher than it seems to. Subtract
+the key.
 
 ## This side
 

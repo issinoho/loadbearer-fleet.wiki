@@ -177,13 +177,27 @@ every sign-in. Remember the decision instead:
 ```yaml
       - client_id: 'loadbearer-fleet'
         consent_mode: 'pre-configured'
-        pre_configured_consent_duration: '1 month'
+        pre_configured_consent_duration: '1M'
 ```
+
+You are still asked once — the decision is recorded on first use. The duration
+is Authelia's own notation, so `1M` is a month and `1w` a week; **a
+spelled-out `'1 month'` does not parse**, and it fails as a YAML error rather
+than as a bad value, which sends you hunting for a syntax mistake you did not
+make.
 
 `implicit` skips the screen altogether, which is reasonable for a dashboard
 where the client and the provider are run by the same team. Either way it is
 one field on the client, and the user can still revoke a pre-configured consent
 from Authelia's own settings.
+
+**Then restart Authelia — `docker compose restart authelia`, not `up -d`.**
+Compose recreates a container when the *compose file* changes, and the
+configuration is a bind-mounted file it knows nothing about, so `up -d` reports
+everything up to date and leaves the old config running.
+`docker inspect -f '{{.State.StartedAt}}' authelia` says whether your edit is
+actually in effect. **And restart the dashboard too**: the claims are read when
+a session is created, so an existing session keeps whatever it was given.
 
 ## The numbers
 
