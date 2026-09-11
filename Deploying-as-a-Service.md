@@ -1,0 +1,182 @@
+# Deploying as a service
+
+An ordered runbook. Every step ends in a command that tells you whether it
+worked, because the alternative is finding out from systemd — which reports
+these as `217/USER` and `226/NAMESPACE`, codes that say nothing about the
+cause.
+
+**`service preflight` checks the whole list for you.** Run it whenever you are
+unsure where you are; it names what is missing and how to fix it, and exits
+non-zero, so it can gate a deploy script rather than needing careful reading.
+
+This is the Linux/systemd path. For Windows, see
+[On Windows](#on-windows) at the end.
+
+## 1. The binary
+
+```bash
+sudo install -m 755 ./loadbearer-fleet /usr/local/bin/loadbearer-fleet
+loadbearer-fleet --version
+```
+
+**Do this first.** `ExecStart` in the generated unit is *whichever binary
+printed it*, so generating the unit from an unpacked tarball in your home
+directory bakes that path in — and the unit's `ProtectHome=yes` then makes it
+invisible to the service. The unit looks perfectly correct and the service
+cannot execute itself.
+
+## 2. The account
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin loadbearer-fleet
+id loadbearer-fleet
+```
+
+The unit's `User=` defaults to this name. Without the account systemd fails at
+`217/USER`. Use `--user <other>` on `service unit` and `service preflight`
+together if you would rather it ran as an existing account.
+
+## 3. The directories
+
+```bash
+sudo mkdir -p /etc/loadbearer-fleet /var/lib/loadbearer-fleet /var/log/loadbearer-fleet
+sudo chown loadbearer-fleet: /var/lib/loadbearer-fleet /var/log/loadbearer-fleet
+```
+
+`ReadWritePaths` in the unit cannot create a directory, and a missing one fails
+the whole unit at `226/NAMESPACE`. **Nothing under `/home`, `/root` or
+`/run/user`** — `ProtectHome=yes` makes those invisible rather than merely
+unreadable, so a path there fails as though it had never been created.
+`service unit` refuses to print a unit for such a config rather than letting
+you discover that.
+
+## 4. The configuration
+
+```bash
+loadbearer-fleet init-config | sudo tee /etc/loadbearer-fleet/fleet.toml > /dev/null
+sudo nano /etc/loadbearer-fleet/fleet.toml
+```
+
+`sudo` does not help a redirect — the shell opens the file before `sudo` runs —
+hence `tee`.
+
+The minimum that has to change:
+
+```toml
+[server]
+bind = "0.0.0.0:8787"
+public_url = "https://fleet.example.com"
+collection_dir = '/srv/loadbearer/collection'
+index = '/var/lib/loadbearer-fleet/fleet-index.db'
+archive_dir = '/var/lib/loadbearer-fleet/archive'
+
+[log]
+file = '/var/log/loadbearer-fleet/fleet.log'
+```
+
+`[log] file` is not optional here: a service has no console, so without it
+there is no way to find out why it did not start, and both `service unit` and
+`service install` refuse without one.
+
+A non-loopback `bind` is accepted only with sign-in configured and an https
+`public_url` — or an explicit `--allow-remote`. See
+[Adding an identity provider](Adding-an-Identity-Provider).
+
+## 5. Check before installing anything
+
+```bash
+loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service preflight
+```
+
+Every line `ok`, and it exits 0:
+
+```
+  ok    config             /etc/loadbearer-fleet/fleet.toml
+  ok    log file           /var/log/loadbearer-fleet/fleet.log
+  ok    binary             /usr/local/bin/loadbearer-fleet
+  ok    service account    loadbearer-fleet exists (uid 998, gid 998)
+  ok    writable dir       /var/lib/loadbearer-fleet
+  ok    writable dir       /var/lib/loadbearer-fleet/archive
+  ok    writable dir       /var/log/loadbearer-fleet
+  ok    collection folder  /srv/loadbearer/collection
+  ok    bind               0.0.0.0:8787
+```
+
+Anything `FAIL` carries its own fix. The two that catch people are a
+`service account` that does not exist and a `writable dir` that does not —
+steps 2 and 3.
+
+## 6. The unit
+
+```bash
+sudo loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service unit \
+  | sudo tee /etc/systemd/system/loadbearer-fleet.service
+
+sudo systemctl daemon-reload
+sudo systemctl enable --now loadbearer-fleet
+systemctl status loadbearer-fleet --no-pager
+```
+
+Two lines worth reading before enabling:
+
+- **`ExecStart=`** should say `/usr/local/bin/loadbearer-fleet`. If it points
+  into a home directory, go back to step 1.
+- **`ReadWritePaths=`** should name every directory it writes — the index's,
+  the log's, *and* the archive's. Everything else is read-only under
+  `ProtectSystem=strict`, so a directory missing from that line fails at
+  runtime while the service and the dashboard look healthy.
+
+## 7. Confirm it is serving
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/api/health
+sudo tail -f /var/log/loadbearer-fleet/fleet.log.$(date -u +%F)
+```
+
+The log rotates daily with the date appended, so it is `fleet.log.2026-09-11`
+rather than `fleet.log`. The first line of every run names the build, which is
+what lets a line from six weeks ago be attributed to the binary that wrote it.
+
+## Upgrading
+
+```bash
+sudo systemctl stop loadbearer-fleet
+sudo install -m 755 ./loadbearer-fleet /usr/local/bin/loadbearer-fleet
+sudo loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service unit \
+  | sudo tee /etc/systemd/system/loadbearer-fleet.service
+sudo systemctl daemon-reload && sudo systemctl start loadbearer-fleet
+```
+
+**Regenerate the unit, not just the binary.** An installed unit keeps whatever
+`ReadWritePaths` it was written with — that is exactly how the missing
+`archive_dir` in releases before 0.4.1 survived an upgrade.
+
+## Behind a reverse proxy
+
+This does not terminate TLS. Put a proxy in front, forward to `bind`, and set
+`public_url` to the proxy's https address.
+
+**Do not put it behind a forward-auth middleware** if you are using OIDC
+sign-in. It is an identity-provider *client*, not a protected app, and an
+`auth_request` in front of it intercepts its own `/auth/callback`.
+
+## On Windows
+
+```powershell
+New-Item -ItemType Directory -Force C:\ProgramData\loadbearer-fleet | Out-Null
+$cfg = "C:\ProgramData\loadbearer-fleet\fleet.toml"
+.\loadbearer-fleet.exe init-config | Set-Content -Encoding utf8 $cfg
+# fill it in, then from an elevated prompt:
+.\loadbearer-fleet.exe --config $cfg service preflight
+.\loadbearer-fleet.exe --config $cfg service install
+sc.exe start loadbearer-fleet
+```
+
+`Set-Content -Encoding utf8` rather than `>`, because **Windows PowerShell 5.1
+redirects as UTF-16** and the config is read as UTF-8 — `>` there gets you
+`stream did not contain valid UTF-8`. PowerShell 7 redirects as UTF-8 and `>`
+is fine; `Set-Content -Encoding utf8` works on both.
+
+The service account is the Windows one: `--account DOMAIN\user`, or omit it for
+LocalSystem, which reaches a network share as the **machine** account — so the
+share's permissions have to grant the device, not you.

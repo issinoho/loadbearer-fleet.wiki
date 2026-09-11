@@ -142,6 +142,16 @@ Register the Windows service. Needs an elevated prompt.
 
 Remove the Windows service. Leaves the index and the config alone.
 
+### `loadbearer-fleet service preflight`
+
+Check everything a service needs before installing one.
+
+The hardened unit will not start unless the account and the directories it names already exist, and systemd reports those as `217/USER` and `226/NAMESPACE` — codes that say nothing about the cause. This checks them while you can still read the answer.
+
+| Option | What it does |
+| --- | --- |
+| `--user <USER>` | The user the unit will run as. Must match `service unit --user`. Defaults to `loadbearer-fleet`. |
+
 ### `loadbearer-fleet service unit`
 
 Print a systemd unit for this configuration.

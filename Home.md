@@ -11,6 +11,14 @@ start to finish.
 
 This wiki is for the material that is looked *up*.
 
+**Deploying it?** Two runbooks, both ordered, both with a command at the end of
+each step rather than a paragraph of caveats:
+
+| Runbook | |
+| --- | --- |
+| [Deploying as a service](Deploying-as-a-Service) | Binary, account, directories, config, unit — in the order systemd needs them. `service preflight` checks the lot. |
+| [Adding an identity provider](Adding-an-Identity-Provider) | What any OIDC provider has to offer, and how `check-auth` proves each piece without a browser. Then [Authelia](Identity-Provider-Authelia), which has been run end to end. |
+
 | Page | What it holds |
 | --- | --- |
 | [Command line and configuration](Command-Line-and-Configuration) | Every command, every option, every configuration key. **Generated** from the definitions in the binary by `loadbearer-fleet reference`, so it cannot describe a flag that does not exist. |
