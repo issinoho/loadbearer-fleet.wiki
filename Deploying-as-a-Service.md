@@ -247,8 +247,18 @@ sudo systemctl daemon-reload && sudo systemctl start loadbearer-fleet
 ```
 
 **Regenerate the unit, not just the binary.** An installed unit keeps whatever
-`ReadWritePaths` it was written with — that is exactly how the missing
-`archive_dir` in releases before 0.4.1 survived an upgrade.
+`ReadWritePaths` it was written with, and that line is generated from the
+config as it stood at the time — so **any directory you add to the config
+later needs the unit regenerating**, or it stays read-only under
+`ProtectSystem=strict` while the service and the dashboard look perfectly
+healthy. It is how the missing `archive_dir` in releases before 0.4.1 survived
+an upgrade, and it is the trap waiting for anyone who adds `upload_dir` to a
+running deployment: nothing fails until the first person tries to submit a
+result.
+
+The order matters when both change at once — **install the binary, edit the
+config, then generate the unit**, because the unit is whichever binary printed
+it reading whatever the config says at that moment.
 
 ## Behind a reverse proxy
 

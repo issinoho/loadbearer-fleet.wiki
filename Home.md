@@ -54,6 +54,14 @@ Whichever it is, this end does not change — machines are identified from what
 is *inside* each document, so filenames carry no meaning and the transport is
 yours to choose.
 
+**When that arrow does not exist**, the file can come the other way. A person
+with the `contributor` role uploads through the dashboard; a machine with
+nobody at it posts to `POST /api/upload` with an
+[ingest token](HTTP-API#ingest-tokens). Either way it becomes an ordinary file
+in the collection folder — the configuration insists on that, because an
+upload stored anywhere else would exist only in the index, which this project
+tells you is safe to delete. Off until `[server] upload_dir` is set.
+
 ## Elsewhere
 
 - **[Fleet Deployment](https://github.com/issinoho/loadbearer/wiki/Fleet-Deployment)**

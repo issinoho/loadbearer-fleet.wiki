@@ -392,6 +392,26 @@ string as in `users_database.yml`. A group that already has a grant needs
 nothing here. `viewer` reads everything and cannot trigger a rescan; add
 `tags = { site = "glasgow" }` to scope them to part of the estate.
 
+**To let somebody submit results**, give them a second group rather than
+changing the first — the most privileged matching grant wins, so being in both
+is harmless and removing one line is how you undo it:
+
+```yaml
+    groups:
+      - 'fleet-viewers'
+      - 'fleet-contributors'
+```
+
+```toml
+[[auth.grants]]
+group = "fleet-contributors"
+role = "contributor"
+```
+
+A role is resolved from the groups in the ID token **at sign-in** and then held
+in the session, so somebody already signed in keeps the old one until they
+sign in again. Restarting fleet does that for them: sessions are in memory.
+
 **4. Restart whatever read the file.**
 
 ```bash

@@ -199,24 +199,31 @@ That is the provider's choice, not a request from here: this sends no
 `prompt=consent`, and asks for the same three or four scopes every time.
 
 On **Authelia**, a client's default consent mode is explicit, so it asks on
-every sign-in. Remember the decision instead:
+every sign-in. One field on the client settles it:
 
 ```yaml
       - client_id: 'loadbearer-fleet'
-        consent_mode: 'pre-configured'
-        pre_configured_consent_duration: '1M'
+        consent_mode: 'implicit'
 ```
 
-You are still asked once — the decision is recorded on first use. The duration
-is Authelia's own notation, so `1M` is a month and `1w` a week; **a
-spelled-out `'1 month'` does not parse**, and it fails as a YAML error rather
-than as a bad value, which sends you hunting for a syntax mistake you did not
-make.
+Reasonable for a dashboard where the same team runs both ends: a consent screen
+between your own identity provider and your own tool is asking permission of
+the person who configured both.
 
-`implicit` skips the screen altogether, which is reasonable for a dashboard
-where the client and the provider are run by the same team. Either way it is
-one field on the client, and the user can still revoke a pre-configured consent
-from Authelia's own settings.
+**The obvious alternative has a bug.** `pre-configured` with a
+`pre_configured_consent_duration` is what you would reach for — asked once,
+remembered for a month — but on **4.39.25** a subject's *first* authorization
+fails with `error updating oauth2 consent session (authorized 'false') … no
+rows affected`, which reaches the user as fleet's "Sign-in failed — Could not
+save the consent session". Seen for three different subjects, once each; a
+retry always works, but it is what every new person meets. `implicit` has no
+consent session to save and cannot fail this way. The detail is on the
+[Authelia page](Identity-Provider-Authelia).
+
+If you do use `pre-configured`, the duration is Authelia's own notation, so
+`1M` is a month and `1w` a week; **a spelled-out `'1 month'` does not parse**,
+and it fails as a YAML error rather than as a bad value, which sends you
+hunting for a syntax mistake you did not make.
 
 **Then restart Authelia — `docker compose restart authelia`, not `up -d`.**
 Compose recreates a container when the *compose file* changes, and the
@@ -225,6 +232,97 @@ everything up to date and leaves the old config running.
 `docker inspect -f '{{.State.StartedAt}}' authelia` says whether your edit is
 actually in effect. **And restart the dashboard too**: the claims are read when
 a session is created, so an existing session keeps whatever it was given.
+
+## Submitting results
+
+### There is no **Add results** button
+
+It is hidden unless `/api/me` says the caller may upload, so it needs a grant
+with `role = "contributor"` or `"admin"`. Two things people hit:
+
+- **A role is resolved at sign-in and held in the session.** Adding the grant
+  does nothing for anybody already signed in. Restarting fleet fixes it for
+  everyone at once, because sessions are in memory.
+- **The group string has to match the claim exactly** — object IDs on Entra,
+  names on Authelia and Keycloak. `/api/me` in the browser shows what the
+  caller actually resolved to, which settles it in one line.
+
+The button appearing is not the same as uploading being switched on: the
+server refuses regardless if `upload_dir` is unset. Hiding it is courtesy; the
+refusal is the control.
+
+### `this server has no [server] upload_dir configured`
+
+Uploading is off until that setting exists, whatever anybody's role says. It
+has to name a directory **inside** `collection_dir`, it has to exist, and it
+has to be writable by the service account:
+
+```bash
+sudo mkdir -p /srv/loadbearer/collection/uploaded
+sudo chown loadbearer-fleet: /srv/loadbearer/collection/uploaded
+```
+
+Then `service preflight`, which checks exactly that and says so by name.
+
+### `Read-only file system (os error 30)` when somebody submits
+
+The service starts, the dashboard works, and the first upload fails — which
+means the directory is not in the unit's `ReadWritePaths`. That line is
+generated from the config **at the moment the unit was written**, and an
+installed unit keeps whatever it was written with, so adding `upload_dir` to a
+running deployment needs the unit regenerating:
+
+```bash
+sudo loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml service unit \
+  > /tmp/loadbearer-fleet.service \
+  && sudo install -m 644 /tmp/loadbearer-fleet.service \
+       /etc/systemd/system/loadbearer-fleet.service
+sudo systemctl daemon-reload && sudo systemctl restart loadbearer-fleet
+```
+
+`grep ReadWritePaths /etc/systemd/system/loadbearer-fleet.service` should name
+it. Everything else is read-only under `ProtectSystem=strict`, which is why
+this fails late and looks healthy until it does.
+
+### `this result is not tagged as one you may submit`
+
+The submitter's grant carries `tags`, and the document does not match them. A
+scoped contributor can only submit *tagged* results — an untagged document
+matches no scope, because authority defined by a tag cannot be claimed by
+something carrying none. Whoever runs loadbearer has to pass `--tag`.
+
+An unscoped grant has no such requirement: an empty scope means the whole
+fleet, here as everywhere else in this tool.
+
+### `that ingest token is not one this server knows`
+
+The token presented does not match any `[[ingest.tokens]]` entry. Worth
+knowing: **a wrong token is fatal rather than a reason to fall back to a
+cookie**, so this is also what a signed-in browser sees if it sends a stale
+`Authorization` header. Whitespace and a trailing newline count — `$(cat
+token)` in a shell is a common way to send one that looks right.
+
+A `[metrics]` token is not an ingest token, and vice versa. They are separate
+credentials on separate endpoints.
+
+### `too many submissions from this credential`
+
+A `429`, with a `Retry-After` in seconds. **Come back and send it again** —
+ingest is idempotent by content, so a resend of something that did land is
+answered `already indexed` rather than stored twice; a client that treats this
+as fatal throws the result away for nothing.
+
+The cap is `[server] upload_limit_per_minute`, 120 by default, counted per
+credential. If a rollout legitimately needs more, raise it or set it to zero.
+`loadbearer_fleet_uploads_rate_limited_total` in the metrics says how often it
+is happening.
+
+### It said `already indexed` and I expected `added`
+
+That is the normal answer for a document this index has already read, and it is
+what makes retrying safe. Ingest is idempotent **by content**: the same bytes
+are the same run. A genuinely new run — even from the same machine a minute
+later — has a different hash and lands as `added`.
 
 ## The numbers
 

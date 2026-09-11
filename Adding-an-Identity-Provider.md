@@ -70,13 +70,23 @@ certificate needs no setting at all. There is no option to skip verification.
 ```toml
 [[auth.grants]]
 group = "fleet-admins"          # matched exactly against the claim
-role = "admin"                  # read the dashboard, and trigger a rescan
+role = "admin"                  # everything below, and trigger a rescan
+
+[[auth.grants]]
+group = "fleet-contributors"
+role = "contributor"            # read, and submit results
 
 [[auth.grants]]
 group = "glasgow-desktop-team"
 role = "viewer"                 # read only
 tags = { site = "glasgow" }     # and only machines tagged this way
 ```
+
+**The three roles nest**: a `contributor` does everything a `viewer` does and
+may also submit results through the dashboard or the API; an `admin` does
+everything a contributor does and may also trigger a rescan. `contributor`
+does nothing at all unless `[server] upload_dir` is set — see
+[Submitting a result](HTTP-API#submitting-a-result).
 
 `group` is matched **exactly** against whatever the provider puts in the claim,
 and that differs: **Entra emits group object IDs**; **Authelia, Keycloak and
