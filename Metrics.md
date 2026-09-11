@@ -81,6 +81,8 @@ list with `report --json` or `?flag=`.
 | `uptime_seconds` | How long this process has been running. A restart is also a sign-out, since sessions are in memory. |
 | `scans_total` | Folder scans attempted since startup. |
 | `scan_failures_total` | Scans that could not be completed at all — an unreachable share, rather than one unreadable file. |
+| `uploads_total` | Results accepted through `POST /api/upload` since startup, new or already indexed. Zero on an estate that collects through a share, which is the normal case. |
+| `uploads_rate_limited_total` | Submissions refused for going too fast. Nothing here is routine: steadily above zero is a client in a loop, or a credential worth revoking. |
 
 ## Nothing per-machine, deliberately
 

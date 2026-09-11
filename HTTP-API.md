@@ -20,7 +20,7 @@ a reverse proxy in front of it.
 | `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings, thresholds. |
 | `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, every subtest of its latest run. `404` if the key is not in the caller's view. |
 | `GET` | `/api/compare` | viewer | Two to four runs head to head. `?runs=4,2` by run id, or `?keys=a,b` for the latest run of each. See [below](#comparing-runs). |
-| `POST` | `/api/upload` | **contributor** | Submit one result document. See [below](#submitting-a-result). |
+| `POST` | `/api/upload` | **contributor**, or an ingest token | Submit one result document. The only endpoint a token is accepted on. See [below](#submitting-a-result). |
 | `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for a viewer. |
 | `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`. See [Metrics](Metrics). |
 | `GET` | `/auth/login` | anyone | Starts the OIDC redirect. `?next=` is honoured only if it stays on this site. |
@@ -161,7 +161,7 @@ loadbearer-fleet compare 4 2 --json
 ```bash
 curl -sS https://fleet.example.com/api/upload \
   -H 'Content-Type: application/json' \
-  --data-binary @SGS-D47TDY3-20260911T163000.json
+  --data-binary @FLEET-WIN-01-20260911T163000.json
 ```
 
 ```json
@@ -173,14 +173,66 @@ answer rather than a failure. Ingest is idempotent by content, so sending the
 same document twice is a question already answered. That makes retrying safe:
 a client that is unsure whether its last attempt landed can simply send again.
 
-**Four things have to be true**, checked in this order — cheapest and least
+### Ingest tokens
+
+The example above is a person's browser session in `curl` clothing. A machine
+submitting its own result overnight has no session and nobody to sign in, so it
+gets a bearer credential of its own:
+
+```toml
+[[ingest.tokens]]
+name = "deployment-tool"
+token = "a1b2...  # openssl rand -hex 32"
+
+# Optional. Same meaning as on a grant: this token may only submit results
+# carrying these tags. Absent means the whole fleet.
+# tags = { site = "glasgow" }
+```
+
+```bash
+curl -sS https://fleet.example.com/api/upload \
+  -H "Authorization: Bearer $FLEET_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @result.json
+```
+
+**A token may write and may not read.** This is a property of the code rather
+than an intention: `/api/upload` is the only route that accepts one, and every
+reading route wants a session and never looks at an `Authorization` header at
+all. A token presented to `/api/snapshot` is a `401`, the same as no credential.
+So a token leaking out of a deployment script leaks a write path, not the
+estate.
+
+The rest of it:
+
+| | |
+| --- | --- |
+| It is a `contributor`, always | Not configurable. A credential in a script submits results; an administrator is a person. |
+| `name` is the record | It appears as `token:<name>` in `uploaded_by` and in the log line, so a run can be traced to the credential that sent it. Names are unique, and configuration refuses two the same — revoking has to be unambiguous. |
+| `tags` scope it | Exactly as they scope a person, through the same `scopes_allow`. A scoped token submitting for another site is a `403`. |
+| Revoking is deleting | Remove the entry and restart. There is no store to clean up: the tokens are the configuration. |
+| 32 characters minimum | Refused at startup below that, with the command that generates one. A guessable bearer credential reachable from every machine in the estate is not worth a warning. |
+| It needs `upload_dir` | Tokens with nowhere to put a result are refused at startup, rather than at the first submission with an error about a setting whoever holds the token cannot see. |
+
+**A wrong token is fatal, not a reason to fall back to the cookie.** If a
+request carries `Authorization: Bearer` and the token is not one this server
+knows, it is refused there — even in a browser signed in as somebody who could
+have uploaded anyway. Falling through would mean a revoked token carried on
+working for as long as a session sat beside it.
+
+**loadbearer itself does not send one**, and that is deliberate. Running the
+benchmark and being trusted to publish its results are different privileges;
+collecting the file and posting it is a step your deployment tool owns.
+
+**Five things have to be true**, checked in this order — cheapest and least
 revealing first:
 
 | | |
 | --- | --- |
 | The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
-| The caller may upload | `contributor` or `admin`. `403` |
+| The caller may upload | `contributor` or `admin`, whether that is a person or a token. An unrecognised token stops here instead, with `401`. |
 | The body is `application/json` | A cross-origin form can only send urlencoded, multipart or plain text, so this is the second lock after `SameSite=Lax`. `400` |
+| It is not going too fast | A cap per credential, with a `Retry-After`. `429`, and see [below](#how-fast-you-may-submit) |
 | It parses, and it is in scope | A document that is not a `loadbearer.result/1` is refused in the parser's own words, before a byte of it is written. `400`, or `403` for a scope |
 
 The body is capped at **16 MB**, the same limit the scanner applies to a file
@@ -223,6 +275,39 @@ Two consequences worth knowing before you rely on it:
   `site=glasgow`. What this stops is them reaching Edinburgh. An unscoped
   contributor is unconstrained, as an empty scope means the whole fleet
   everywhere else.
+
+### How fast you may submit
+
+`[server] upload_limit_per_minute` — 120 by default, zero for no limit — is the
+most results **one credential** may submit per minute. Over it, the answer is
+`429` with a `Retry-After` in seconds:
+
+```
+HTTP/1.1 429 Too Many Requests
+retry-after: 30
+```
+
+**Come back and resend.** Ingest is idempotent by content, so a client that is
+unsure whether an earlier attempt landed loses nothing by sending again — the
+answer is `already indexed`. A client that treats `429` as fatal throws away a
+result instead.
+
+This is a safety valve, not a defence. What it stops is a script retrying on a
+timer somebody misread, or a leaked token filling a disk 40 KB at a time. It is
+not DoS protection: that is the reverse proxy's job, and an unauthenticated
+flood never reaches this, because a request with no credential is refused
+before there is anything to count it against.
+
+| | |
+| --- | --- |
+| Counted per credential | A person's subject, or a token's name. Never per address — behind a reverse proxy every request arrives from the proxy, and `X-Forwarded-For` is whatever the client wrote, so an address-keyed limit is either one bucket for the whole world or a limit the caller picks for themselves. |
+| Idle time banks, up to a minute's worth | A fleet does not submit evenly. A rollout for two thousand machines at nine o'clock takes the first minute's worth at once and the rest at the sustained rate, each refusal saying when. |
+| Refusals are free | A `429` takes no allowance, so a client hammering flat out cannot hold itself at zero — it recovers at the same rate as one that waited. |
+| One credential cannot slow another | Separate buckets. A runaway script does not stop a person uploading from the dashboard. |
+| Everything past this point costs | The check runs before the document is parsed, written or indexed, so a refused submission costs nothing but the read of its own body. |
+
+`loadbearer_fleet_uploads_rate_limited_total` counts the refusals — see
+[Metrics](Metrics). It should be flat at zero.
 
 `uploaded_by` and `uploaded_at` are recorded against the run and shown on the
 drilldown. **They do not survive an index rebuild** and cannot — afterwards the

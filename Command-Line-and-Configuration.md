@@ -242,6 +242,21 @@ index = "fleet-index.db"
 #
 # upload_dir = 'PUT-THE-PATH-FOR-UPLOADED-RESULTS-HERE'
 
+# The most results one credential may submit per minute. Zero is no limit.
+#
+# A safety valve rather than a defence: it stops a script retrying on a timer
+# somebody misread, or a leaked token filling the disk 40 KB at a time. Counted
+# per person or per token, never per address - behind a reverse proxy every
+# request arrives from the proxy, so an address is either everybody or whatever
+# the caller claims.
+#
+# Idle time banks up to a minute's worth, so a rollout for two thousand
+# machines at nine o'clock gets the first minute's worth at once and the rest
+# at the sustained rate, each refusal saying when to come back. Retrying is
+# safe: ingest is idempotent by content, so a document that did land is
+# answered as already indexed rather than stored twice.
+upload_limit_per_minute = 120
+
 # How often to re-read the collection folder by itself. This is what makes it a
 # service rather than a command: a dashboard that only refreshes when somebody
 # happens to click is out of date exactly when nobody is looking at it. Zero
@@ -363,6 +378,31 @@ role = "viewer"   # read the dashboard
 # [[auth.grants]]
 # group = "PUT-THE-OBJECT-ID-OF-THE-GLASGOW-DESKTOP-TEAM-HERE"
 # role = "viewer"
+# tags = { site = "glasgow" }
+
+# Machines that submit their own results, with no person and no share.
+#
+# A token is a bearer credential: whatever runs loadbearer sends it as
+# "Authorization: Bearer <token>" to POST /api/upload. It may write and may not
+# read - it is accepted on that endpoint and nowhere else - so a credential
+# sitting in a deployment script cannot be used to enumerate the estate.
+#
+# Generate one, do not invent one:  openssl rand -hex 32
+# Anything shorter than 32 characters is refused at startup.
+#
+# Needs upload_dir set above: tokens with nowhere to put a result are refused
+# at startup rather than at the first submission. To revoke, delete the entry
+# and restart. The name is what appears against everything it submitted, so it
+# is what you go looking for afterwards.
+#
+# [[ingest.tokens]]
+# name = "deployment-tool"
+# token = "PUT-A-GENERATED-INGEST-TOKEN-HERE"
+#
+# Optional, and it means what the same key means on a grant: this token may
+# only submit results carrying these tags, and loadbearer has to be run with
+# the matching --tag. Absent means the whole fleet.
+#
 # tags = { site = "glasgow" }
 ```
 
