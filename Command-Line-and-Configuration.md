@@ -50,7 +50,7 @@ Index a folder of result files, then report what it found.
 
 | Argument | Required | What it is |
 | --- | --- | --- |
-| `DIR` | yes | Folder to walk. A local path or a UNC share. |
+| `DIR` | no | Folder to walk. A local path or a UNC share. Optional when the configuration names a `collection_dir`, which is the folder this would be scanning anyway. |
 
 | Option | What it does |
 | --- | --- |

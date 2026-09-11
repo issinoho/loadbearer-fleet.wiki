@@ -2,12 +2,15 @@
 
 **Run end to end against Authelia 4.39.25**, behind Nginx Proxy Manager, with
 file-based users — discovery, the authorization request, the code exchange, the
-ID token, a group claim read out of it, and a role. Everything below is what
-actually worked, not a reconstruction. Where a version older than 4.39 differs,
-it is called out.
+ID token, a group claim read out of it, a role, and mail over SMTP. Everything
+below is what actually worked, not a reconstruction. Where a version older than
+4.39 differs, it is called out.
 
 The general contract is in
-[Adding an identity provider](Adding-an-Identity-Provider).
+[Adding an identity provider](Adding-an-Identity-Provider). If you are here to
+give somebody an account, skip to [Adding a user](#adding-a-user) — but read
+[Mail](#mail-so-that-people-can-enrol-themselves) first if you have not set it
+up, because without it you are the delivery mechanism for their enrolment link.
 
 ## Authelia's side
 
@@ -178,16 +181,196 @@ networks, and `expose:` publishes nothing beyond its own — which is a 502 from
 the proxy, not a fleet problem. Join the proxy's network as external, and
 forward to the **container name**, not `localhost`.
 
-## First sign-in, with 2FA
+## Mail, so that people can enrol themselves
 
-`authorization_policy: 'two_factor'` wants a registered TOTP device, and with
-`notifier: filesystem` the enrolment link goes to a **file**, not an email:
+`authorization_policy: 'two_factor'` needs a registered TOTP device, and
+Authelia delivers the enrolment link — and every password reset — by email.
+Until mail works you are the delivery mechanism for both, reading links out of
+a file inside the container and sending them on. That is fine for proving the
+chain and unworkable for a second user.
+
+**Set mail up before you add anyone.** The configuration below is what runs on
+4.39.25 against SMTP2GO.
+
+### First, prove the credentials without Authelia
+
+`disable_startup_check: false` means Authelia dials the mail server at boot and
+**refuses to start if it cannot get through** — so a wrong password takes
+sign-in down rather than merely failing to send. Test from the host that will
+be doing the sending, not from your laptop:
+
+```bash
+curl --url 'smtp://mail.smtp2go.com:2525' --ssl-reqd \
+  --mail-from 'auth@example.com' --mail-rcpt 'you@example.com' \
+  --user 'SMTP-USERNAME:SMTP-PASSWORD' -T - <<'EOF'
+From: Authelia <auth@example.com>
+To: You <you@example.com>
+Subject: SMTP test
+
+If this arrives, the credentials and the sender verification are both good.
+EOF
+```
+
+That proves three things at once: the credentials, the sender domain being
+verified at the provider, and the port not being blocked outbound. On SMTP2GO
+the credential is an **SMTP user** created in the dashboard, not your account
+login, and the sender domain has to be verified before anything will send.
+
+And take a copy first, so a failed boot is one command to undo:
+
+```bash
+sudo cp config/configuration.yml config/configuration.yml.pre-smtp
+```
+
+### Then the notifier
+
+`notifier` takes **exactly one** backend, so this replaces `filesystem:`
+entirely rather than joining it:
+
+```yaml
+notifier:
+  disable_startup_check: false
+  smtp:
+    address: 'submission://mail.smtp2go.com:2525'
+    sender: 'Authelia <auth@example.com>'
+    identifier: 'auth.example.com'
+    username: 'SMTP-USERNAME'
+    password: {{ secret "/secrets/smtp_password" | msquote }}
+```
+
+- **`address:` is the 4.38+ form.** Older documentation shows `host:` and
+  `port:`; this version wants the URL, and the scheme decides the TLS:
+  `submission://` is STARTTLS (what `--ssl-reqd` proved above),
+  `submissions://` is implicit TLS on 465, `smtp://` is neither.
+- **The password goes in a file**, beside the other secrets, never on a command
+  line where it lands in shell history:
+
+  ```bash
+  read -rsp 'SMTP password: ' PW && printf '%s' "$PW" | sudo tee secrets/smtp_password >/dev/null; unset PW
+  sudo chown --reference=secrets/oidc.key secrets/smtp_password
+  sudo chmod --reference=secrets/oidc.key secrets/smtp_password
+  ```
+
+  `read -rsp` does not echo, and `printf '%s'` leaves no trailing newline in
+  the secret.
+
+### How to tell the check actually ran
+
+```bash
+docker compose restart authelia
+docker compose logs --tail 12 authelia
+```
+
+There is no line that says "mail is configured". What says it is **the gap**:
+
+```
+13:37:40  Storage schema is already up to date
+13:37:45  Startup complete
+```
+
+Five seconds between those two is Authelia dialling the mail server. Before the
+notifier was configured they landed in the same second. If it cannot connect
+you get an error and no `Startup complete` at all — and then:
+
+```bash
+sudo cp config/configuration.yml.pre-smtp config/configuration.yml
+docker compose restart authelia
+```
+
+**Mail does not give you emailed sign-in codes.** Authelia has no email second
+factor: the second factor stays TOTP, and mail carries enrolment links and
+password resets. That is the part that matters — it is what lets somebody who
+is not you start using the dashboard.
+
+### Without mail, for a first run
+
+`notifier: filesystem` writes what it would have sent to a file:
+
+```yaml
+notifier:
+  filesystem:
+    filename: '/config/notification.txt'
+```
 
 ```bash
 docker compose exec authelia cat /config/notification.txt
 ```
 
-It is empty until Authelia actually sends something — so submit your password
-first, and the link appears when it asks for a second factor you do not have
-yet. Switch the client to `one_factor` temporarily if you would rather prove
-the OIDC chain before dealing with enrolment.
+It stays empty until Authelia actually sends something — so submit your
+password first, and the link appears when it asks for the second factor you do
+not have yet. Good for proving the OIDC chain on your own account; replace it
+before anyone else needs an account.
+
+## Adding a user
+
+Six steps, two of which are conditional. All of it is on the Authelia side
+except step 3.
+
+**1. Hash the password.**
+
+```bash
+docker compose run --rm authelia authelia crypto hash generate argon2
+```
+
+It prompts, then prints `Digest: $argon2id$v=19$...`. **Copy from `$argon2id`
+onwards** — the `Digest: ` prefix is not part of the value, and including it
+makes every password wrong.
+
+**2. Add them to `users_database.yml`.**
+
+```yaml
+users:
+  jbloggs:
+    disabled: false
+    displayname: 'Joe Bloggs'
+    password: '$argon2id$v=19$m=65536,t=3,p=4$...'
+    email: 'joe.bloggs@example.com'
+    groups:
+      - 'fleet-viewers'
+```
+
+Single quotes around the hash so the shell and YAML leave the `$` signs alone.
+**The login name is the YAML key** — `jbloggs`, not the email address, unless
+`authentication_backend.file.search.email` is on.
+
+**3. Only if that group is new to the dashboard**, add a grant in
+`/etc/loadbearer-fleet/fleet.toml`:
+
+```toml
+[[auth.grants]]
+group = "fleet-viewers"
+role = "viewer"
+```
+
+`group` is matched **exactly** against the claim, so it has to be the same
+string as in `users_database.yml`. A group that already has a grant needs
+nothing here. `viewer` reads everything and cannot trigger a rescan; add
+`tags = { site = "glasgow" }` to scope them to part of the estate.
+
+**4. Restart whatever read the file.**
+
+```bash
+docker compose restart authelia          # always — the file backend reads at startup
+sudo systemctl restart loadbearer-fleet  # only if you changed fleet.toml
+```
+
+Set `authentication_backend.file.watch: true` once and the first of those goes
+away for every future user.
+
+**5. Tell them their username.** They visit the dashboard, and on the sign-in
+page use **Reset password?** to set their own. Their first sign-in then walks
+them through enrolling a TOTP device. Nothing for you to fetch or forward —
+which is what the mail configuration above buys.
+
+**6. Check it landed.**
+
+```bash
+loadbearer-fleet --config /etc/loadbearer-fleet/fleet.toml check-auth | grep grants
+```
+
+If they sign in and are refused, the message counts the groups it decoded:
+**`0 group(s)`** means the claims policy is not carrying `groups`; any other
+number means it is, and the name does not match your grant.
+
+**The most privileged matching grant wins**, so adding a viewer grant does not
+demote an existing admin — taking them out of the admin group does.
