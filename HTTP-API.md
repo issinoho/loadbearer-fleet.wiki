@@ -225,14 +225,17 @@ benchmark and being trusted to publish its results are different privileges;
 collecting the file and posting it is a step your deployment tool owns.
 
 **Five things have to be true**, checked in this order — cheapest and least
-revealing first:
+revealing first. The first two are answered while only the headers have been
+read, which is what keeps a refusal cheap for the server as well as quick for
+the caller:
 
 | | |
 | --- | --- |
-| The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
-| The caller may upload | `contributor` or `admin`, whether that is a person or a token. An unrecognised token stops here instead, with `401`. |
-| The body is `application/json` | A cross-origin form can only send urlencoded, multipart or plain text, so this is the second lock after `SameSite=Lax`. `400` |
+| The caller is somebody | A session, or an ingest token. `401` — and an unrecognised token stops here rather than falling back to whatever session sat beside it. |
 | It is not going too fast | A cap per credential, with a `Retry-After`. `429`, and see [below](#how-fast-you-may-submit) |
+| The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
+| The caller may upload | `contributor` or `admin`, whether that is a person or a token. `403` |
+| The body is `application/json` | A cross-origin form can only send urlencoded, multipart or plain text, so this is the second lock after `SameSite=Lax`. `400` |
 | It parses, and it is in scope | A document that is not a `loadbearer.result/1` is refused in the parser's own words, before a byte of it is written. `400`, or `403` for a scope |
 
 The body is capped at **16 MB**, the same limit the scanner applies to a file
@@ -304,7 +307,7 @@ before there is anything to count it against.
 | Idle time banks, up to a minute's worth | A fleet does not submit evenly. A rollout for two thousand machines at nine o'clock takes the first minute's worth at once and the rest at the sustained rate, each refusal saying when. |
 | Refusals are free | A `429` takes no allowance, so a client hammering flat out cannot hold itself at zero — it recovers at the same rate as one that waited. |
 | One credential cannot slow another | Separate buckets. A runaway script does not stop a person uploading from the dashboard. |
-| Everything past this point costs | The check runs before the document is parsed, written or indexed, so a refused submission costs nothing but the read of its own body. |
+| A refusal costs the headers, not the body | The check runs at the point the caller is identified, which is *before* the body is read at all — so a credential in a loop cannot make the server buffer a 16 MB document per attempt. It is the reason the limit is applied where it is rather than beside the other checks. |
 
 `loadbearer_fleet_uploads_rate_limited_total` counts the refusals — see
 [Metrics](Metrics). It should be flat at zero.
