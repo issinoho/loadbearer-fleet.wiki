@@ -156,6 +156,31 @@ loadbearer-fleet compare FLEET-WIN-01 FLEET-LNX-01
 loadbearer-fleet compare 4 2 --json
 ```
 
+## Machine age
+
+**0.7.0+.** Each machine in `/api/snapshot` and `/api/machine/{key}`, and each
+run in `/api/compare`, carries how old it is and the evidence behind it:
+
+| Field | Meaning |
+| --- | --- |
+| `max_age_months_now` | Upper bound on the machine's age **today**, in months: `cpu_launched` to now. The field to rank or compare by — it doesn't depend on when each machine was last measured. |
+| `cpu_launched` | `YYYY-MM` the CPU's generation first shipped. The machine was built then or later. |
+| `cpu_family` | The generation, as the launch table names it. Descriptive; may be reworded between releases. |
+| `age_source` | `recorded` (loadbearer 1.6.0+ recorded it with the run) or `derived` (worked out here from `cpu_model`, for an older run). Absent when the CPU isn't in the table. |
+| `max_age_months` | As `max_age_months_now`, but at the run. Snapshot and machine only. |
+| `system_model` | "Dell Inc. Latitude 7440", from the firmware. |
+| `firmware_dated` | `YYYY-MM` of the firmware the machine was running. |
+| `firmware_likely_original` | `true` when the firmware is within a year of the CPU's launch, and so probably what the machine shipped with. Snapshot and machine only. |
+| `drive_power_on_hours` | The first drive's power-on hours, as the drive reports them. |
+| `drive_wear_pct` | Its endurance used, in percent. Absent for a hard disk. |
+| `drive_hours_undercounted` | `true` when the drive averages minutes per power cycle — it stops counting when idle, so its hours are time spent working, not time in service. Consult it before ranking by hours. |
+
+Everything but the `cpu_launched` / `cpu_family` / `age_source` /
+`max_age_months*` group needs loadbearer 1.6.0 or later on the machine, and is
+absent for older runs rather than guessed. The derivation happens when the
+index is read, not when a run is ingested, so a correction to the launch table
+reaches every run without `scan --reindex`.
+
 ## Submitting a result
 
 ```bash
