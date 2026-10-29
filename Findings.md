@@ -16,7 +16,7 @@ A hardware decision: repair, replace, reassign.
 | --- | --- | --- | --- |
 | `grade_low` | `critical` at F, `warning` at D | Graded D against the reference baseline | The overall grade is D or F. C is deliberately not a finding — it is the middle of the scale, not a fault. |
 | `cohort_outlier` | `warning` | 22% slower than identical machines | The machine's modified z-score against its own cohort is past `cohort_z`, **and** the shortfall is at least `cohort_min_shortfall`. |
-| `regressed` | `critical`, or `warning` if explained | 18% slower than its own earlier runs | This run is `regression_frac` below the median of the machine's earlier runs. Downgraded to a warning when the run was thermally limited or on battery, because then the drop is evidence about the run before it is evidence about the machine. |
+| `regressed` | `critical`, or `warning` if explained | 18% slower than its own earlier runs | This run is `regression_frac` below the median of the machine's earlier runs. Downgraded to a warning when the run was thermally limited, on battery or held back by its power settings, because then the drop is evidence about the run before it is evidence about the machine. |
 | `component_weak` | `warning` | disk graded D on an otherwise B machine | A **graded** component is at D or F and at least two grades below the machine overall. Network and GPU are excluded, because loadbearer deliberately keeps them out of the grade. |
 | `battery_worn` | `warning` | Battery at 62% of design capacity | Full-charge capacity is below `battery_health_pct` of design. |
 
@@ -33,7 +33,8 @@ anything is wrong with the machine.**
 | --- | --- | --- | --- |
 | `ram_backed_disk` | `critical` | Disk figures were measured against memory | `--target-dir` resolved to a tmpfs or RAM disk, so the disk score is measuring memory. Critical because the number is not merely shaky, it is meaningless — and it inflates rather than depresses, so nothing else flags it. |
 | `thermal_limited` | `warning` | Clocks fell during the run | loadbearer watched the busiest core and saw clocks drop. The figures are what the chassis sustains rather than what the silicon can do. |
-| `on_battery` | `warning` | Measured on battery | The run was on battery, where clocks are usually capped. Preventable with `--not-on-battery` in the deploy step. |
+| `on_battery` | `warning` | Measured on battery | The run was on battery, where clocks are usually capped. Preventable with `--not-on-battery` in the deploy step. From 0.8.0 caught without the gate too, for runs from loadbearer 1.7.0+. |
+| `power_limited` | `warning` | Held back by its power settings | The run had a setting in force that caps clocks — energy saver, Best power efficiency, a processor state below 100%, boost or turbo off, a low-power profile — as loadbearer 1.7.0+ recorded it. Not comparable with full-power runs; if it's how the machine is normally set, that's worth fixing on the machine. **0.8.0+.** |
 | `partial_run` | `warning` | Not everything ran | The run finished but reported that some subtests did not. Usable for what did run, misleading if read as a full sweep. |
 | `unstable_run` | `info` | 8 CPU subtests measured with low confidence | More than `unstable_cpu_subtests` **CPU** subtests had wide run-to-run spread. CPU-only on purpose — see below. |
 

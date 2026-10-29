@@ -181,6 +181,21 @@ absent for older runs rather than guessed. The derivation happens when the
 index is read, not when a run is ingested, so a correction to the launch table
 reaches every run without `scan --reindex`.
 
+## Power settings
+
+**0.8.0+.** Each machine in `/api/snapshot` and `/api/machine/{key}`, and each
+run in `/api/compare`, carries the power settings its run had:
+
+| Field | Meaning |
+| --- | --- |
+| `on_ac` | `true` on mains, `false` on battery. From loadbearer's gate where the collector used `--not-on-battery`, otherwise from `machine.power` (loadbearer 1.7.0+). Already present before 0.8.0, but then only when a gate was asked for. |
+| `power_plan` | The Windows power plan's name, in the machine's display language. |
+| `power_mode` | The Windows power mode for the source the run was on — `best power efficiency`, `balanced` or `best performance` — or, with no `power_plan`, the Linux platform profile (`low-power`, `balanced`, `performance`). |
+| `power_held_back` | What in the settings held the run back, battery power aside: an array of descriptive strings in snapshot and machine, one comma-joined string in compare. Key on whether it's empty. |
+
+All need loadbearer 1.7.0 or later on the machine, and are absent (or, for
+`power_held_back`, empty) for older runs.
+
 ## Submitting a result
 
 ```bash
