@@ -262,14 +262,16 @@ it reading whatever the config says at that moment.
 
 ### With the upgrade script
 
-**0.8.0+.** [`scripts/upgrade.sh`](https://github.com/issinoho/loadbearer-fleet/blob/main/scripts/upgrade.sh)
-does all of the above, in that order:
+**From 0.8.1.** [`scripts/upgrade.sh`](https://github.com/issinoho/loadbearer-fleet/blob/main/scripts/upgrade.sh)
+does all of the above, in that order. It is a standalone download, not part
+of the archive, so it upgrades an install of any version — first used for
+0.8.0 → 0.8.1 on a live systemd deployment:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/issinoho/loadbearer-fleet/main/scripts/upgrade.sh
 chmod +x upgrade.sh
 sudo ./upgrade.sh          # the latest release
-sudo ./upgrade.sh 0.8.0    # or a given one
+sudo ./upgrade.sh 0.8.1    # or a given one
 ```
 
 It downloads the Linux archive and checks it against the release's
