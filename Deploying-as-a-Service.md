@@ -260,6 +260,38 @@ The order matters when both change at once — **install the binary, edit the
 config, then generate the unit**, because the unit is whichever binary printed
 it reading whatever the config says at that moment.
 
+### With the upgrade script
+
+**0.8.0+.** [`scripts/upgrade.sh`](https://github.com/issinoho/loadbearer-fleet/blob/main/scripts/upgrade.sh)
+does all of the above, in that order:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/issinoho/loadbearer-fleet/main/scripts/upgrade.sh
+chmod +x upgrade.sh
+sudo ./upgrade.sh          # the latest release
+sudo ./upgrade.sh 0.8.0    # or a given one
+```
+
+It downloads the Linux archive and checks it against the release's
+`SHA256SUMS`, runs the new binary once, then stops the service, installs the
+binary, regenerates the unit from the config, installs that only if it
+differs (with a `daemon-reload`), starts the service and checks it is still
+up three seconds later. If it isn't, the script prints the last 30 lines of
+the journal and exits non-zero.
+
+**It refuses before stopping anything** if the checksum fails or the new
+binary won't run, so a bad download leaves the running service alone. It does
+nothing if that version is already installed — so it is not the way to pick up
+a config change on its own; regenerate the unit by hand for that, as above.
+If the unit can't be regenerated it says so and keeps the installed one.
+
+`BIN`, `CONFIG` and `SERVICE` override `/usr/local/bin/loadbearer-fleet`,
+`/etc/loadbearer-fleet/fleet.toml` and `loadbearer-fleet`:
+
+```bash
+sudo CONFIG=/opt/fleet/fleet.toml ./upgrade.sh
+```
+
 ## Behind a reverse proxy
 
 This does not terminate TLS. Put a proxy in front, forward to `bind`, and set
