@@ -49,9 +49,10 @@ and restart the server. Tokens are read at startup.
 In a file only administrators can read. Anyone who can read it can submit as
 that site.
 
-**Windows:**
+**Windows** (PowerShell, elevated):
 
 ```powershell
+New-Item -ItemType Directory -Force "$env:ProgramData\loadbearer" | Out-Null
 Set-Content "$env:ProgramData\loadbearer\fleet-token" "lbf_c_NxPL...PpK8" -NoNewline
 icacls "$env:ProgramData\loadbearer\fleet-token" /inheritance:r /grant:r SYSTEM:R Administrators:R
 ```
@@ -71,7 +72,7 @@ carrying a user, a password or a query string.
 
 ## 3. Run with `--upload`
 
-**Windows** — a PDQ step, an Intune script, or a prompt:
+**Windows, Command Prompt** — a PDQ Command step or a `.cmd` script:
 
 ```
 loadbearer.exe run --no-gpu --plain --duration short ^
@@ -79,6 +80,19 @@ loadbearer.exe run --no-gpu --plain --duration short ^
   --tag site=glasgow ^
   --upload https://fleet.example.com/api/upload ^
   --upload-token-file "%ProgramData%\loadbearer\fleet-token"
+```
+
+**Windows, PowerShell** — a PDQ PowerShell step, an Intune script, or a
+prompt. `%VAR%` and `^` are Command Prompt syntax; PowerShell spells them
+`$env:VAR` and a backtick, and wants `.\` to run something from the current
+folder:
+
+```powershell
+.\loadbearer.exe run --no-gpu --plain --duration short `
+  --output "$env:ProgramData\loadbearer\$env:COMPUTERNAME.json" `
+  --tag site=glasgow `
+  --upload https://fleet.example.com/api/upload `
+  --upload-token-file "$env:ProgramData\loadbearer\fleet-token"
 ```
 
 **Linux:**
@@ -115,7 +129,7 @@ An environment variable, for testing or CI:
 
 ```powershell
 $env:LOADBEARER_UPLOAD_TOKEN = Get-Content "$env:ProgramData\loadbearer\fleet-token" -Raw
-loadbearer.exe run --duration short --tag site=glasgow --upload https://fleet.example.com/api/upload
+.\loadbearer.exe run --duration short --tag site=glasgow --upload https://fleet.example.com/api/upload
 ```
 
 Or a config file, so the deployment step is just `run --config …`. It holds a
