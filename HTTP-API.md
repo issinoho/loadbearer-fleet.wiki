@@ -289,6 +289,7 @@ posts the result when the run finishes. The token is read from a file or
 `http://` is refused except to loopback, and redirects are not followed. A
 failed upload exits `4`, with `--output` already written. Without `--upload`,
 collecting the file and posting it remains a step your deployment tool owns.
+[Uploading from loadbearer](Uploading-from-loadbearer) walks through it.
 
 **Five things have to be true**, checked in this order — cheapest and least
 revealing first. The first two are answered while only the headers have been

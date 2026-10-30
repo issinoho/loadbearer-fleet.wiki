@@ -11,13 +11,14 @@ start to finish.
 
 This wiki is for the material that is looked *up*.
 
-**Deploying it?** Two runbooks, both ordered, both with a command at the end of
+**Deploying it?** Three runbooks, all ordered, all with a command at the end of
 each step rather than a paragraph of caveats:
 
 | Runbook | |
 | --- | --- |
 | [Deploying as a service](Deploying-as-a-Service) | Binary, account, directories, config, unit — in the order systemd needs them. `service preflight` checks the lot. |
 | [Adding an identity provider](Adding-an-Identity-Provider) | What any OIDC provider has to offer, and how `check-auth` proves each piece without a browser. Then [Authelia](Identity-Provider-Authelia), which has been run end to end. |
+| [Uploading from loadbearer](Uploading-from-loadbearer) | Machines posting their own results with `run --upload`: a token from `token new`, the secret in a file, the run command, and what each failure looks like. |
 
 | Page | What it holds |
 | --- | --- |
@@ -40,8 +41,9 @@ already manages your estate, and the shape of it differs by tool:
 ```
 
 **That middle arrow is not free**, and it is where estates differ.
-`loadbearer` spawns no process and makes no network call — it writes a file
-locally and stops — so the copy is always somebody else's step:
+`loadbearer` spawns no process and, unless told to upload, makes no network
+call — it writes a file locally and stops — so the copy is somebody else's
+step:
 
 | Tool | How the file gets to the folder |
 | --- | --- |
@@ -57,7 +59,9 @@ yours to choose.
 **When that arrow does not exist**, the file can come the other way. A person
 with the `contributor` role uploads through the dashboard; a machine with
 nobody at it posts to `POST /api/upload` with an
-[ingest token](HTTP-API#ingest-tokens). Either way it becomes an ordinary file
+[ingest token](HTTP-API#ingest-tokens) — loadbearer 1.8.0 does that itself
+with `run --upload`, [step by step here](Uploading-from-loadbearer). Either way
+it becomes an ordinary file
 in the collection folder — the configuration insists on that, because an
 upload stored anywhere else would exist only in the index, which this project
 tells you is safe to delete. Off until `[server] upload_dir` is set.
