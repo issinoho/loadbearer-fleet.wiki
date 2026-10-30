@@ -217,17 +217,36 @@ a client that is unsure whether its last attempt landed can simply send again.
 
 The example above is a person's browser session in `curl` clothing. A machine
 submitting its own result overnight has no session and nobody to sign in, so it
-gets a bearer credential of its own:
+gets a bearer credential of its own. Generate it on any machine with the
+binary — no config needed, nothing written:
+
+```
+loadbearer-fleet token new --name site-glasgow --tag site=glasgow
+```
+
+That prints the secret once, `lbf_` and 32 random bytes, for the machines, and
+an entry for the config that holds only its SHA-256:
 
 ```toml
 [[ingest.tokens]]
-name = "deployment-tool"
-token = "a1b2...  # openssl rand -hex 32"
+name = "site-glasgow"
+token_sha256 = "57be38ae..."
 
 # Optional. Same meaning as on a grant: this token may only submit results
 # carrying these tags. Absent means the whole fleet.
 # tags = { site = "glasgow" }
+
+# Optional. Submissions a minute, in place of upload_limit_per_minute.
+# limit_per_minute = 600
+
+# Optional. The last day, UTC, it is accepted.
+# expires = 2027-06-30
 ```
+
+The server only ever has to recognise a token, never produce one, so it need
+not hold it — and the digest is not itself accepted, so a copy of the config is
+not a credential. A plain `token = "..."` of at least 32 characters still
+works, for configs that predate this.
 
 ```bash
 curl -sS https://fleet.example.com/api/upload \
@@ -251,7 +270,10 @@ The rest of it:
 | `name` is the record | It appears as `token:<name>` in `uploaded_by` and in the log line, so a run can be traced to the credential that sent it. Names are unique, and configuration refuses two the same — revoking has to be unambiguous. |
 | `tags` scope it | Exactly as they scope a person, through the same `scopes_allow`. A scoped token submitting for another site is a `403`. |
 | Revoking is deleting | Remove the entry and restart. There is no store to clean up: the tokens are the configuration. |
-| 32 characters minimum | Refused at startup below that, with the command that generates one. A guessable bearer credential reachable from every machine in the estate is not worth a warning. |
+| `expires` stops it on a date | Accepted through that day, UTC, and refused the day after with `401` and `{"error":"that ingest token expired after 2027-06-30; ask for a new one"}` — a different message from an unknown token, because the fix is different. The server also warns at startup about any that have lapsed. |
+| `limit_per_minute` is its own | In place of `upload_limit_per_minute`, for this token only. See [below](#how-fast-you-may-submit). |
+| Refusals are counted | `loadbearer_fleet_ingest_tokens_refused_total{reason="unknown"\|"expired"}`, and a log warning at most once a minute with a count. A rising count is machines whose results are not arriving. |
+| 32 characters minimum | For a plain `token`. Refused at startup below that, with the command that generates one. A guessable bearer credential reachable from every machine in the estate is not worth a warning. |
 | It needs `upload_dir` | Tokens with nowhere to put a result are refused at startup, rather than at the first submission with an error about a setting whoever holds the token cannot see. |
 
 **A wrong token is fatal, not a reason to fall back to the cookie.** If a
@@ -271,7 +293,7 @@ the caller:
 
 | | |
 | --- | --- |
-| The caller is somebody | A session, or an ingest token. `401` — and an unrecognised token stops here rather than falling back to whatever session sat beside it. |
+| The caller is somebody | A session, or an ingest token that is known and not past its `expires`. `401` — and an unrecognised or expired token stops here rather than falling back to whatever session sat beside it. |
 | It is not going too fast | A cap per credential, with a `Retry-After`. `429`, and see [below](#how-fast-you-may-submit) |
 | The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
 | The caller may upload | `contributor` or `admin`, whether that is a person or a token. `403` |
@@ -322,8 +344,11 @@ Two consequences worth knowing before you rely on it:
 ### How fast you may submit
 
 `[server] upload_limit_per_minute` — 120 by default, zero for no limit — is the
-most results **one credential** may submit per minute. Over it, the answer is
-`429` with a `Retry-After` in seconds:
+most results **one credential** may submit per minute, and a token's own
+`limit_per_minute` replaces it for that token. One token per site is one bucket
+for every machine at the site, so give it roughly the number that finish in the
+same minute, or spread them with loadbearer's `--jitter`. Over the limit, the
+answer is `429` with a `Retry-After` in seconds:
 
 ```
 HTTP/1.1 429 Too Many Requests

@@ -30,6 +30,7 @@ systemd in `/`:
 | [`compare`](#loadbearer-fleet-compare) | Compare two to four runs head to head. |
 | [`backup`](#loadbearer-fleet-backup) | Take a consistent copy of the index, safe to run while it is serving. |
 | [`init-config`](#loadbearer-fleet-init-config) | Print a starter configuration file, placeholders included. |
+| [`token`](#loadbearer-fleet-token) | Ingest tokens: the credentials machines submit their own results with. |
 | [`reference`](#loadbearer-fleet-reference) | Print the command-line and configuration reference as Markdown. |
 | [`check-auth`](#loadbearer-fleet-check-auth) | Contact the identity provider and report what the settings resolve to, so a wrong tenant fails at deploy time rather than at first sign-in. |
 | [`service`](#loadbearer-fleet-service) | Run as a service. |
@@ -124,6 +125,23 @@ For a backup agent to call. The collection folder is the thing actually worth ba
 ## `loadbearer-fleet init-config`
 
 Print a starter configuration file, placeholders included.
+
+## `loadbearer-fleet token`
+
+Ingest tokens: the credentials machines submit their own results with.
+
+### `loadbearer-fleet token new`
+
+Generate an ingest token: the secret, once, for the machines, and an `[[ingest.tokens]]` entry for the config that holds only its digest.
+
+Nothing is written anywhere. The server reads tokens at startup, so paste the entry into the config and restart it.
+
+| Option | What it does |
+| --- | --- |
+| `--name <NAME>` | What the token is for — a site, a ring, a deployment tool. It is what the log shows against everything the token submits, and what you revoke it by. |
+| `--tag <KEY=VALUE>` | Only accept results carrying this tag, as KEY=VALUE. Repeat for more than one. loadbearer must be run with the same `--tag`. |
+| `--expires <DATE>` | The last day, UTC, the token is accepted, as YYYY-MM-DD. |
+| `--limit-per-minute <N>` | Submissions a minute for this token, in place of the server's `upload_limit_per_minute`. A token shared by a whole site wants roughly the number of its machines that finish in the same minute. |
 
 ## `loadbearer-fleet reference`
 
@@ -387,8 +405,15 @@ role = "viewer"   # read the dashboard
 # read - it is accepted on that endpoint and nowhere else - so a credential
 # sitting in a deployment script cannot be used to enumerate the estate.
 #
-# Generate one, do not invent one:  openssl rand -hex 32
-# Anything shorter than 32 characters is refused at startup.
+# Generate one, do not invent one:
+#
+#   loadbearer-fleet token new --name site-glasgow --tag site=glasgow
+#
+# prints the secret once, for the machines, and an entry for this file that
+# holds only its SHA-256. The server never needs the secret itself, so this
+# file, and every backup of it, leaks nothing anyone could submit with.
+# A plain `token = "..."` still works, but anything shorter than 32 characters
+# is refused at startup.
 #
 # Needs upload_dir set above: tokens with nowhere to put a result are refused
 # at startup rather than at the first submission. To revoke, delete the entry
@@ -397,13 +422,25 @@ role = "viewer"   # read the dashboard
 #
 # [[ingest.tokens]]
 # name = "deployment-tool"
-# token = "PUT-A-GENERATED-INGEST-TOKEN-HERE"
+# token_sha256 = "PUT-THE-DIGEST-FROM-TOKEN-NEW-HERE"
 #
 # Optional, and it means what the same key means on a grant: this token may
 # only submit results carrying these tags, and loadbearer has to be run with
 # the matching --tag. Absent means the whole fleet.
 #
 # tags = { site = "glasgow" }
+#
+# Optional. Submissions a minute for this token, in place of
+# upload_limit_per_minute above. One token per site is one bucket for every
+# machine at that site, so raise it to roughly the number that finish in the
+# same minute, or spread them with loadbearer's --jitter.
+#
+# limit_per_minute = 600
+#
+# Optional. The last day, UTC, the token is accepted. Afterwards a submission
+# is refused as expired, so rotation happens because it was scheduled.
+#
+# expires = 2027-06-30
 ```
 
 ### Notes on the file
