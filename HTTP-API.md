@@ -282,9 +282,13 @@ knows, it is refused there — even in a browser signed in as somebody who could
 have uploaded anyway. Falling through would mean a revoked token carried on
 working for as long as a session sat beside it.
 
-**loadbearer itself does not send one**, and that is deliberate. Running the
-benchmark and being trusted to publish its results are different privileges;
-collecting the file and posting it is a step your deployment tool owns.
+**loadbearer 1.8.0 and later can send one**, when asked:
+`run --upload https://fleet.example.com/api/upload --upload-token-file FILE`
+posts the result when the run finishes. The token is read from a file or
+`LOADBEARER_UPLOAD_TOKEN`, never from the command line or the URL; plain
+`http://` is refused except to loopback, and redirects are not followed. A
+failed upload exits `4`, with `--output` already written. Without `--upload`,
+collecting the file and posting it remains a step your deployment tool owns.
 
 **Five things have to be true**, checked in this order — cheapest and least
 revealing first. The first two are answered while only the headers have been
