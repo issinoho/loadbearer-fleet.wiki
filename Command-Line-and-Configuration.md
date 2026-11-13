@@ -26,13 +26,14 @@ systemd in `/`:
 | [`status`](#loadbearer-fleet-status) | What's in the index right now. |
 | [`report`](#loadbearer-fleet-report) | Executive summary, cohorts and red flags across the whole index. |
 | [`serve`](#loadbearer-fleet-serve) | Serve the web dashboard. |
-| [`forget`](#loadbearer-fleet-forget) | Remove a machine from the index, and the documents archived for it. |
+| [`forget`](#loadbearer-fleet-forget) | Remove a machine from the index, the documents archived for it, and what has been recorded about its findings. |
 | [`compare`](#loadbearer-fleet-compare) | Compare two to four runs head to head. |
-| [`backup`](#loadbearer-fleet-backup) | Take a consistent copy of the index, safe to run while it is serving. |
+| [`backup`](#loadbearer-fleet-backup) | Take a consistent copy of the index and the state file, safe to run while it is serving. |
 | [`init-config`](#loadbearer-fleet-init-config) | Print a starter configuration file, placeholders included. |
 | [`token`](#loadbearer-fleet-token) | Ingest tokens: the credentials machines submit their own results with. |
 | [`reference`](#loadbearer-fleet-reference) | Print the command-line and configuration reference as Markdown. |
 | [`check-auth`](#loadbearer-fleet-check-auth) | Contact the identity provider and report what the settings resolve to, so a wrong tenant fails at deploy time rather than at first sign-in. |
+| [`notify`](#loadbearer-fleet-notify) | The `[notify]` webhook. |
 | [`service`](#loadbearer-fleet-service) | Run as a service. |
 
 ## Global options
@@ -68,7 +69,10 @@ Executive summary, cohorts and red flags across the whole index.
 | Option | What it does |
 | --- | --- |
 | `--json` | Emit the whole snapshot as JSON — the same shape the web UI will consume, so what the dashboard shows can be diffed and scripted. |
-| `--all` | Show informational flags too. Off by default: on a small or varied estate almost every machine carries one, and burying two critical findings under forty notices is how a dashboard stops being read. |
+| `--all` | Show informational flags too, and the findings somebody has acknowledged, snoozed or suppressed, each with what was said. Off by default: on a small or varied estate almost every machine carries an informational flag, and burying two critical findings under forty notices is how a dashboard stops being read. |
+| `--by <DIMENSION>` | Group the machines instead: `model`, `cpu`, `os`, or `tag:<key>` for one of the tags the deployment tool passed (`tag:site`). Each group is compared by the median of its members' standing against identical machines, not by raw score — so a site with old hardware is not mistaken for a site with a problem. With `--json`, the same document `/api/groups` sends. |
+| `--changes <WEEKS>` | What changed since 1, 4 or 13 weeks ago (1 if no number is given): findings new, resolved, worse or eased, machines added, grades moved. The past is reconstructed from the runs the index already holds — each machine as it was last measured by then, judged by today's rules — so it needs nothing recorded in advance. With `--json`, the same document `/api/changes` sends; `--all` lists informational changes too. |
+| `--lifecycle` | What to do about each machine: the replace, repair and investigate candidates, each with the reasons its verdict rests on (`--all` adds the machines to watch). A short rule over the findings and the best estimate of each machine's age — replace a failing or old-and-struggling machine, repair a part, investigate one slower than its own hardware should be — and a verdict resting on a run with a measurement caveat says to re-measure first. With `--json`, every machine that is not "keep", with the counts. |
 
 ## `loadbearer-fleet serve`
 
@@ -86,9 +90,9 @@ Serve the web dashboard.
 
 ## `loadbearer-fleet forget`
 
-Remove a machine from the index, and the documents archived for it.
+Remove a machine from the index, the documents archived for it, and what has been recorded about its findings.
 
-For a decommissioned machine, or a removal request. Deleting its result file from the collection folder is not enough on its own: a scan only ever adds, so the run stays indexed until something removes it.
+For a decommissioned machine, or a removal request. Deleting its result file from the collection folder is not enough on its own: a scan only ever adds, so the run stays indexed until something removes it. Its acknowledgements, snoozes and the suppressions naming it alone go from the state file too; rules by tag or across the fleet stay.
 
 | Argument | Required | What it is |
 | --- | --- | --- |
@@ -114,13 +118,13 @@ The verdict comes from raw metrics rather than from scores, so it does not depen
 
 ## `loadbearer-fleet backup`
 
-Take a consistent copy of the index, safe to run while it is serving.
+Take a consistent copy of the index and the state file, safe to run while it is serving.
 
-For a backup agent to call. The collection folder is the thing actually worth backing up — this covers the run history the index holds that the folder may not, when a collector overwrites one file per machine.
+For a backup agent to call. The collection folder is the thing actually worth backing up — this covers the run history the index holds that the folder may not, when a collector overwrites one file per machine, and the acknowledgements, snoozes and suppressions, which nothing else holds. The state file's copy is written beside FILE with `.state` before its extension: `fleet.db` and `fleet.state.db`.
 
 | Argument | Required | What it is |
 | --- | --- | --- |
-| `FILE` | yes | Where to write the snapshot. Must not already exist. |
+| `FILE` | yes | Where to write the snapshot. Neither it nor its `.state` sibling may already exist. |
 
 ## `loadbearer-fleet init-config`
 
@@ -152,6 +156,16 @@ Generated from the definitions in this binary, so it describes the version you a
 ## `loadbearer-fleet check-auth`
 
 Contact the identity provider and report what the settings resolve to, so a wrong tenant fails at deploy time rather than at first sign-in.
+
+## `loadbearer-fleet notify`
+
+The `[notify]` webhook.
+
+### `loadbearer-fleet notify test`
+
+Send a `test` event to the configured webhook and say what it answered, so the wiring can be checked without waiting for a drive to fail.
+
+The same client, signature and retries as a real event. The payload says nothing about the fleet. Exits non-zero if the receiver did not answer with a 2xx.
 
 ## `loadbearer-fleet service`
 
@@ -232,6 +246,18 @@ collection_dir = 'PUT-THE-PATH-TO-YOUR-RESULTS-SHARE-HERE'
 # see "Upgrading" in the README, because what that costs you depends on whether
 # your collector keeps a file per run.
 index = "fleet-index.db"
+
+# Optional. Where acknowledgements, snoozes and suppressions of findings are
+# kept. Unset, it sits beside the index, named after it: fleet-index.db keeps
+# its state in fleet-index.state.db.
+#
+# Unlike the index this is NOT derived and NOT safe to delete: it is what
+# people have recorded about the findings, and nothing in the collection
+# folder can bring it back. `backup` copies it beside the index snapshot; back
+# it up with whatever backs up this server. A version this release does not
+# understand is refused at startup rather than set aside or recreated.
+#
+# state = 'PUT-THE-PATH-FOR-THE-STATE-FILE-HERE'
 
 # Optional. Keeps a gzipped copy of every result document this indexes, named
 # by its SHA-256, at about 8 KB per run.
@@ -331,7 +357,8 @@ extra_scopes = []
 #
 # This trusts a built-in root set and does not read the machine's trust store,
 # so installing the CA on the server has no effect and this is the only way to
-# add it. Added to the built-in roots, not instead of them.
+# add it. Added to the built-in roots, not instead of them. The [notify]
+# webhook below trusts it too, for a receiver behind the same internal CA.
 #
 # ca_bundle = 'PUT-THE-PATH-TO-YOUR-CA-BUNDLE-HERE'
 
@@ -355,6 +382,84 @@ enabled = false
 # port is reachable from this host alone.
 token = ""
 
+[notify]
+# Off unless webhook_url is set, and then one JSON POST to that URL when a scan
+# finds a new critical finding, and a digest if you ask for one. Nothing else
+# leaves this host. Generic on purpose: no Teams or Slack card format - point
+# it at whatever relays to those. The payload is in the README.
+#
+# It carries hostnames, machine keys and the text of findings, for the whole
+# fleet regardless of anybody's scope, so it must be https. http is accepted
+# only for a receiver on this host (localhost or a loopback address).
+#
+# webhook_url = "https://PUT-THE-URL-OF-YOUR-WEBHOOK-RECEIVER-HERE"
+
+# Optional. Signs every request with X-Loadbearer-Signature: sha256=<hex>,
+# the HMAC-SHA256 of the body with this as the key, so the receiver can tell
+# it came from here. A secret: treat this file as you would any other that
+# holds one. Generate something long and random rather than choosing it.
+secret = ""
+
+# Send as soon as a scan finds a critical finding that was not critical before
+# and that nobody has acknowledged, snoozed or suppressed.
+critical = true
+
+# A summary of the fleet: "off", "daily", or "weekly" (Mondays), at digest_at.
+# digest_at is HH:MM in UTC, not the server's local time. If the server is not
+# running at that minute the digest is skipped, not sent late.
+digest = "off"
+digest_at = "08:00"
+
+[thresholds]
+# The lines the findings are drawn against. Every one is optional: unset, it
+# keeps the default shown here, so a file that leaves this section alone judges
+# the fleet exactly as the README describes. Changing one re-judges the past as
+# well as the present - the history is reconstructed with today's lines - and
+# a finding a change makes go away counts as resolved, so an acknowledgement or
+# snooze of it is spent.
+#
+# The cohort comparison - a machine against every identical machine measured
+# the same way. Fleet-wide only: an override below cannot set these four.
+# min_cohort = 4                # machines a cohort needs to be compared against; at least 3
+# cohort_z = 3.5                # modified z-score at which a member is an outlier
+# cohort_min_shortfall = 0.10   # a shortfall smaller than this is never named
+# mad_floor_frac = 0.03         # the spread is floored at this fraction of the median
+#
+# One machine against a line. These can also be set for some machines below.
+# regression_frac = 0.15        # a drop against its own earlier runs that is a regression
+# stale_days = 90               # after this, a result is history rather than inventory
+# battery_health_pct = 70       # capacity, % of design, below which the battery is worn
+# unstable_cpu_subtests = 2     # low-confidence CPU subtests at which a run is too shaky to read
+# drive_wear_pct = 80           # rated endurance used, %, at which a drive is worn
+# drive_spare_pct = 20          # spare blocks left, %, below which a drive is worn
+# disk_free_pct = 10            # free space on the fullest volume, %, below which it is nearly full
+# disk_free_critical_pct = 5    # ... and below which that is critical; not above disk_free_pct
+# firmware_behind_days = 90     # how far behind the newest firmware on its model before it is named
+# firmware_old_years = 4        # firmware older than this when measured is named anyway
+# replace_age_years = 5         # from this age a machine is old, for the lifecycle verdict
+
+# Different lines for some machines. A rule picks machines by tags - every one
+# given must be on the machine, as on a grant - and by system_model and
+# cpu_model, exactly as the machine reports them (the Groups view lists them).
+# Everything given must match, and a rule must give at least one of them.
+#
+# For each threshold, a machine takes the value from the first rule in this
+# file that picks it and sets that threshold; otherwise the value above;
+# otherwise the default. First match wins, threshold by threshold, so a later
+# rule still supplies what an earlier one leaves alone. Each machine's page
+# names the rules that changed how it was judged.
+#
+# [[thresholds.overrides]]
+# name = "lab machines"         # optional: what the machine page shows
+# tags = { site = "lab" }
+# stale_days = 365              # measured once a year, on purpose
+#
+# [[thresholds.overrides]]
+# name = "kiosks"
+# system_model = "PUT-THE-SYSTEM-MODEL-OF-YOUR-KIOSKS-HERE"
+# disk_free_pct = 5             # a small fixed image, mostly full by design
+# disk_free_critical_pct = 2
+
 # Who gets in, and over how much of the estate.
 #
 # `group` is matched exactly against whatever the provider puts in the claim,
@@ -376,15 +481,16 @@ token = ""
 
 [[auth.grants]]
 group = "PUT-THE-GROUP-YOUR-FLEET-ADMINS-ARE-IN-HERE"
-role = "admin"    # read the dashboard, and trigger a rescan
+role = "admin"    # read the dashboard, trigger a rescan, suppress findings
 
 [[auth.grants]]
 group = "PUT-THE-GROUP-YOUR-FLEET-VIEWERS-ARE-IN-HERE"
 role = "viewer"   # read the dashboard
 
 # The three roles nest: a contributor does everything a viewer does and may
-# also submit results; an admin does everything a contributor does and may also
-# trigger a rescan.
+# also submit results and acknowledge or snooze findings on the machines in
+# its scope; an admin does everything a contributor does and may also trigger
+# a rescan and create or remove suppression rules.
 #
 # [[auth.grants]]
 # group = "PUT-THE-GROUP-THAT-MAY-SUBMIT-RESULTS-HERE"
