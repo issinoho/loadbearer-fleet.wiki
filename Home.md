@@ -23,10 +23,34 @@ each step rather than a paragraph of caveats:
 | Page | What it holds |
 | --- | --- |
 | [Command line and configuration](Command-Line-and-Configuration) | Every command, every option, every configuration key. **Generated** from the definitions in the binary by `loadbearer-fleet reference`, so it cannot describe a flag that does not exist. |
-| [Findings](Findings) | All fourteen rules the red-flag engine has — code, severity, what fires it, what it is asking you to do — and every threshold with its default. |
+| [Findings](Findings) | All twenty-one rules the red-flag engine has — code, severity, what fires it, what it is asking you to do — every threshold with its default and how to set a different line for some machines, how a finding is acknowledged, snoozed or suppressed, and what the findings lead to. |
 | [HTTP API](HTTP-API) | Every endpoint, who may call it, the filter parameters, and how authorization is applied. The dashboard uses nothing else. |
-| [Metrics](Metrics) | The full Prometheus surface, the three worth paging on, and why alerting on *absence* matters as much as on age. |
+| [Metrics](Metrics) | The full Prometheus surface, the three worth paging on, which counts include findings somebody has acknowledged, and why alerting on *absence* matters as much as on age. |
+| [Notifications](Notifications) | The webhook: what is sent for a new critical finding and in a digest, how to check the signature, when nothing is sent, and what a failed delivery looks like. |
 | [Troubleshooting](Troubleshooting) | Symptom first. Mostly refusals rather than faults — the tool declining to do something quietly wrong. |
+
+## The dashboard
+
+`serve` shows seven tabs and a page per machine. The README describes each at
+length; this is where they are, and where the lookup material for each lives.
+
+| Tab | Shows | Reference |
+| --- | --- | --- |
+| **Overview** | How many machines need attention, what changed over a week, four weeks or thirteen, the findings queues, and the estate week by week. **Print report** opens it as a document for the browser's Print or Save as PDF, at `#/report`. | [`/api/changes`, `/api/timeline`](HTTP-API#groups-history-and-the-components-tab) |
+| **Cohorts** | Each machine against the median of identical machines. | [Why the comparison is to peers first](Findings#why-the-comparison-is-to-peers-first) |
+| **Groups** | The estate by site, system model, CPU, OS or any tag, judged against identical machines rather than raw score. | [`/api/groups`](HTTP-API#get-apigroups) |
+| **Components** | How one measure is spread across the estate, and every machine against every graded component. A cell marked weak is the `component_weak` finding. | [`/api/distribution`, `/api/heatmap`](HTTP-API#get-apidistribution) |
+| **Lifecycle** | Replace, repair, investigate, watch or keep, with the reasons. | [What the findings lead to](Findings#what-the-findings-lead-to) |
+| **Machines** | A sortable table, and a drilldown per machine. | [`/api/machine/{key}`](HTTP-API#endpoints) |
+| **Compare** | Two to four runs head to head. | [Comparing runs](HTTP-API#comparing-runs) |
+
+A finding can be acknowledged, snoozed or suppressed from the dashboard by
+people with the right role: [what each does](Findings#acknowledge-snooze-suppress).
+**Download CSV** on the Machines tab and on the findings queue saves what is on
+screen, and the same files come from [`/api/machines.csv` and
+`/api/findings.csv`](HTTP-API#csv). **Views**, in the header, gives the view on
+screen a name; the list is kept in the browser and nothing about it reaches the
+server. Every view is a link, so the address is the view.
 
 ## What sits in front of this
 
@@ -79,7 +103,7 @@ tells you is safe to delete. Off until `[server] upload_dir` is set.
   the four checks, the project layout, and the decisions that are decisions
   rather than accidents.
 
-## Two things that explain most of the design
+## Three things that explain most of the design
 
 **The collection folder is the source of truth; the index is derived.** Delete
 the index and it rebuilds. The one qualification is your collector: the index
@@ -87,6 +111,13 @@ keeps a row per *run*, so if each machine overwrites a single file, the index
 ends up holding history the folder no longer has — which is why a format change
 renames the index rather than dropping it, why `archive_dir` exists, and why
 the collected copy is worth naming per run.
+
+**What people say about findings is the one other thing that is not derived.**
+Acknowledgements, snoozes and suppressions are kept in a **state file** beside
+the index, not in it, because nothing in the collection folder could bring them
+back. It has to be backed up; `backup` copies it. See
+[Findings](Findings#acknowledge-snooze-suppress) and
+[Deploying as a service](Deploying-as-a-Service#the-state-file).
 
 **Data quality is a first-class input.** loadbearer records when a run should
 not be read at face value — a thermally limited machine, a measurement taken on

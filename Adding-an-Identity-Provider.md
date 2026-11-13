@@ -70,11 +70,11 @@ certificate needs no setting at all. There is no option to skip verification.
 ```toml
 [[auth.grants]]
 group = "fleet-admins"          # matched exactly against the claim
-role = "admin"                  # everything below, and trigger a rescan
+role = "admin"                  # everything below, and suppress findings, and trigger a rescan
 
 [[auth.grants]]
 group = "fleet-contributors"
-role = "contributor"            # read, and submit results
+role = "contributor"            # read, submit results, acknowledge and snooze findings
 
 [[auth.grants]]
 group = "glasgow-desktop-team"
@@ -83,10 +83,15 @@ tags = { site = "glasgow" }     # and only machines tagged this way
 ```
 
 **The three roles nest**: a `contributor` does everything a `viewer` does and
-may also submit results through the dashboard or the API; an `admin` does
-everything a contributor does and may also trigger a rescan. `contributor`
-does nothing at all unless `[server] upload_dir` is set — see
-[Submitting a result](HTTP-API#submitting-a-result).
+may also submit results through the dashboard or the API, and acknowledge or
+snooze a finding on a machine in their scope; an `admin` does everything a
+contributor does and may also suppress a finding — for one machine, a set of
+tags or the whole fleet — and trigger a rescan. Submitting results does nothing
+unless `[server] upload_dir` is set — see
+[Submitting a result](HTTP-API#submitting-a-result) — but acknowledging and
+snoozing need no setting. `GET /api/me` says which of these the caller may do:
+`may_upload`, `may_triage`, `may_suppress` and `may_rescan`. What each does is
+in [Findings](Findings#acknowledge-snooze-suppress).
 
 `group` is matched **exactly** against whatever the provider puts in the claim,
 and that differs: **Entra emits group object IDs**; **Authelia, Keycloak and

@@ -50,6 +50,11 @@ unreadable, so a path there fails as though it had never been created.
 `service unit` refuses to print a unit for such a config rather than letting
 you discover that.
 
+The **state file** — what people have acknowledged, snoozed and suppressed —
+needs no directory of its own: by default it sits beside the index, as
+`fleet-index.state.db` next to `fleet-index.db`, in
+`/var/lib/loadbearer-fleet`. See [The state file](#the-state-file).
+
 **If you want people to submit results through the dashboard**, add one more —
 and it goes inside the collection folder, which is where the configuration
 insists it lives:
@@ -151,7 +156,8 @@ Two lines worth reading before enabling:
 - **`ExecStart=`** should say `/usr/local/bin/loadbearer-fleet`. If it points
   into a home directory, go back to step 1.
 - **`ReadWritePaths=`** should name every directory it writes — the index's,
-  the log's, *and* the archive's. Everything else is read-only under
+  the state file's (usually the same directory), the log's, *and* the archive's.
+  Everything else is read-only under
   `ProtectSystem=strict`, so a directory missing from that line fails at
   runtime while the service and the dashboard look healthy.
 
@@ -212,6 +218,16 @@ sudo install -m 640 -o loadbearer-fleet -g loadbearer-fleet \
   ~/loadbearer-fleet-*/fleet-index.db /var/lib/loadbearer-fleet/fleet-index.db
 ```
 
+**The state file**, if there is one, which cannot be rebuilt and so is not
+optional. It is `fleet-index.state.db` beside the index unless `[server] state`
+says otherwise. It is created, empty, the first time a release that has one
+starts `serve`; until then there is nothing to move.
+
+```bash
+sudo install -m 640 -o loadbearer-fleet -g loadbearer-fleet \
+  ~/loadbearer-fleet-*/fleet-index.state.db /var/lib/loadbearer-fleet/fleet-index.state.db
+```
+
 It is derived data, but only as far as the collection folder still holds every
 run. If your collector writes one file per machine — `hostname.json`, over and
 over — then the index is the *only* record of anything earlier, and rebuilding
@@ -234,7 +250,34 @@ until the index has seen what is in it.
 
 Finish with `service preflight`, then step 6.
 
+## The state file
+
+**0.10.0.** What people acknowledge, snooze and suppress is kept in a **state
+file**, not in the index. Everything else this service holds can be rebuilt from
+the collection folder; a finding somebody has marked as in hand cannot, because
+nothing in a result document says so. That is why it is a file of its own.
+
+| | |
+| --- | --- |
+| Where | Beside the index, named after it: `fleet-index.db` keeps its state in `fleet-index.state.db`. `[server] state` sets it explicitly. |
+| Derived? | **No.** Deleting the index is safe; deleting this loses every acknowledgement, snooze and suppression rule, and who made each. |
+| Back it up | **Yes**, with whatever backs up the server. It is kilobytes. |
+| `backup` | `loadbearer-fleet backup <file>` copies it beside the index snapshot, with `.state` before the extension — `fleet-2026-09-10.db` and `fleet-2026-09-10.state.db` — and says how many acknowledgements, snoozes and rules it holds. It refuses to overwrite either file. |
+| Restore | Stop the service, put the snapshot where `index` points and the `.state` copy where `state` points, delete any `-wal` and `-shm` beside the index, start. |
+| `forget` | Also clears that machine's acknowledgements and snoozes, and its own suppression rules. |
+| Created | Empty, when `serve` first starts. `report` and `backup` only read it. |
+| Version | A release that cannot read the version it finds **refuses to start** and says so, rather than begin empty and quietly un-acknowledge every finding. Run the release that wrote it, or restore the copy `backup` took before the upgrade. |
+| Writable | By the service account. `service preflight` checks its directory, and the generated unit lists it in `ReadWritePaths`. |
+
+`[server] state` and `[server] index` may not be the same file, and pointing
+`state` at anything that is not a state file is refused.
+
 ## Upgrading
+
+**Take a `backup` before upgrading**, and keep the state file in whatever backs
+up the server: it is the one file here that cannot be regenerated. If the new
+release refuses what it finds, the copy is there. Drive, BIOS and volume details
+for runs already indexed fill in on `scan --reindex`.
 
 ```bash
 sudo systemctl stop loadbearer-fleet

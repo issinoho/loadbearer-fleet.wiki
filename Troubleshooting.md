@@ -72,6 +72,24 @@ Fleet-wide counts are not hostnames, but "how many machines this organisation
 has and how many are failing" is still not for anyone who can reach the port.
 Set `metrics.token`, bind to loopback, or `--allow-remote`.
 
+### The state file is refused
+
+Two refusals, both at startup, both deliberate. The state file holds what people
+have acknowledged, snoozed and suppressed, and nothing can rebuild it, so unlike
+the index it is never set aside and recreated.
+
+- **`the state file at <path> is version N, and this build understands version
+  M`.** The release that wrote it is newer or older than this one. Run the
+  release that wrote it, or restore the copy that `backup` took (it is written
+  beside the index snapshot, with `.state` before the extension). Starting empty
+  would quietly un-acknowledge every finding in the estate.
+- **`<path> is not a loadbearer-fleet state file`.** `[server] state` names
+  something else — the index, or another program's database. It has to name a
+  file of its own, and it is refused rather than written into. Pointing it at the
+  index is also refused at configuration load.
+
+See [The state file](Deploying-as-a-Service#the-state-file).
+
 ### The Windows binary won't start at all
 
 It is unsigned, and unlike loadbearer it never gets signed — CI cannot reach
@@ -324,6 +342,78 @@ what makes retrying safe. Ingest is idempotent **by content**: the same bytes
 are the same run. A genuinely new run — even from the same machine a minute
 later — has a different hash and lands as `added`.
 
+## Acknowledging findings
+
+### There is no Acknowledge or Snooze button
+
+It is shown only when `/api/me` says `may_triage`, which needs a grant with
+`role = "contributor"` or `"admin"`. The two things that catch people are the
+same as for [the Add results button](#there-is-no-add-results-button): a role is
+resolved at sign-in and held in the session, so a new grant does nothing for
+somebody already signed in, and the `group` string has to match the claim
+exactly. Unlike uploading, acknowledging needs no `[server] upload_dir`.
+
+The machine also has to be in the caller's scope. A machine outside it is a
+`404` — the same answer as one that does not exist — rather than a `403`.
+
+### There is no Suppress button, or I need to suppress by tag
+
+Suppressing is for an `admin` only (`may_suppress` in `/api/me`), because a rule
+by tag or across the fleet reaches past any one scope. The dashboard suppresses
+for one machine or the whole fleet. **A rule by tags is API-only**: `POST
+/api/suppressions` with `tags`, as in [HTTP API](HTTP-API#suppression-rules).
+
+### A finding I acknowledged has come back
+
+That is by design, and the log says why at the moment it happens
+(`triage lapsed`). An acknowledgement or snooze ends when the finding is
+resolved — so the same rule firing on the same machine months later is news
+again — or when it gets *more severe* than it was when acknowledged; a snooze
+also ends on its date, UTC. Only a **suppression** survives the finding getting
+worse. See [Findings](Findings#acknowledge-snooze-suppress).
+
+An acknowledgement of a finding that a [threshold change](Findings#different-lines-for-some-machines)
+made go away is spent at the restart that read the change.
+
+### The Overview says fewer than my alert does
+
+The dashboard's critical and warning counts, and `machines_flagged` in
+`/api/snapshot`, count **live** findings: those nobody has acknowledged, snoozed
+or suppressed. `loadbearer_fleet_findings` and `loadbearer_fleet_machines_flagged`
+in `/metrics` still count every finding. If an acknowledgement should silence the
+alert, alert on `findings_live` or `machines_flagged_live`.
+See [Metrics](Metrics#which-to-alert-on).
+
+## Notifications
+
+### Nothing reaches the webhook
+
+Run `loadbearer-fleet notify test --config fleet.toml` first. It uses the same
+client, signature and retries as a real event, prints what the receiver
+answered, and exits non-zero unless that was a 2xx.
+
+- **It refuses to start with `notify.webhook_url must be https`.** The payload
+  carries hostnames and findings for the whole fleet. `http://` is accepted only
+  for `localhost` or a loopback address.
+- **`notifications_total{result="failed"}` is rising.** The receiver refused, or
+  never answered, after three tries. Only a `5xx`, a `429` or no answer at all is
+  retried; any other answer, a `4xx` included, ends it, and a redirect counts as
+  a failure because redirects are not followed. The log line names the event, the
+  status and the receiver's scheme, host and port — never its path or secret.
+- **`result="dropped"` is rising.** Sixteen events were already waiting. The
+  receiver has been down or slow for a while.
+- **A receiver behind an internal CA.** Certificates are checked against the
+  built-in root set, not the machine's trust store; add the CA with
+  `[auth] ca_bundle`. There is no option to skip verification.
+
+### A critical finding appeared and nothing was sent
+
+Check the rules in [Notifications](Notifications#when-a-critical-notification-is-sent)
+before suspecting the webhook. Nothing is sent for a finding that was already
+critical before the scan, for one that has been acknowledged, snoozed or
+suppressed, for one that became critical because a threshold was changed, or for
+the first scan after an empty index. The digest is the backstop for those.
+
 ## The numbers
 
 ### The dashboard is empty right after an upgrade
@@ -335,6 +425,19 @@ folder. `serve` does that in its startup scan, so it is invisible — but a bare
 is lost; the old index is still on disk. What that costs you depends on whether
 your collector kept a file per run — see
 [Keep every run](https://github.com/issinoho/loadbearer/wiki/Fleet-Deployment#keep-every-run-not-just-the-latest).
+
+**The state file is not treated that way.** It is not derived, so it is never
+set aside and rebuilt: see [the state file](#the-state-file-is-refused) below.
+Acknowledgements are kept for a machine that is missing from the index, so an
+index that is empty until its first scan does not wipe them.
+
+### Drives, disks and firmware are empty for machines I already had
+
+Those details are read from each document when it is indexed, so runs indexed
+before a release that records them have none until `scan --reindex`, which
+re-reads every document and is safe to repeat. They also need loadbearer 1.6.0
+or later on the machine, and the drive health counters need it run with admin or
+root.
 
 ### `no machines need attention` and you don't believe it
 
@@ -401,7 +504,8 @@ loadbearer-fleet forget PC-01
 ```
 
 That is the point of `forget`, and it also removes the machine's archived
-documents. If the hostname matches more than one machine — hostnames get
+documents, and clears its acknowledgements and snoozes and any suppression rule
+that names it. If the hostname matches more than one machine — hostnames get
 reissued — it refuses and lists them, and you pass the machine key from the
 drilldown instead.
 

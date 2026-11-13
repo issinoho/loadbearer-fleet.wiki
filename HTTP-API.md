@@ -14,26 +14,48 @@ a reverse proxy in front of it.
 
 | Method | Path | Who | Returns |
 | --- | --- | --- | --- |
-| `GET` | `/` | anyone who can reach the port | The dashboard. HTML, with the CSS, JS and icon served from the same binary. |
+| `GET` | `/` | a signed-in caller, or anyone with `auth.mode = "none"` | The dashboard. HTML, with the CSS, JS and icon served from the same binary. Without a session the browser is sent to sign in. |
+| `GET` | `/app.css`, `/app.js`, `/logo-mark.svg` | anyone | The dashboard's own assets. Reachable without a session because the sign-in failure page is styled by them; none of them says anything about the fleet. |
 | `GET` | `/api/health` | anyone | `ok`, as `text/plain`. No index read, no authentication — for a load balancer or a container probe. |
-| `GET` | `/api/me` | viewer | Who the caller is, their role and their tag scopes. `401` when not signed in, which is how the dashboard knows to send you to the login page. |
-| `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings, thresholds. |
-| `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, every subtest of its latest run. `404` if the key is not in the caller's view. |
+| `GET` | `/api/me` | viewer | Who the caller is, their role, their tag scopes and what they may do. `401` when not signed in, which is how the dashboard knows to send you to the login page. See [below](#sessions). |
+| `GET` | `/api/snapshot` | viewer | The whole projected fleet: summary, machines, cohorts, findings (as `flags`), thresholds and any threshold overrides. See [below](#findings-live-and-quieted). |
+| `GET` | `/api/machine/{key}` | viewer | One machine's drilldown — score history, components, findings in full, its drives, every subtest of its latest run. `404` if the key is not in the caller's view. Takes no filter parameters. |
+| `GET` | `/api/groups` | viewer | The machines in view grouped by one dimension. `?by=`. See [below](#groups-history-and-the-components-tab). |
+| `GET` | `/api/timeline` | viewer | The fleet at each of the last weeks. `?weeks=`. See [below](#groups-history-and-the-components-tab). |
+| `GET` | `/api/changes` | viewer | What changed between now and a week, four weeks or thirteen weeks ago. `?window=`. See [below](#groups-history-and-the-components-tab). |
+| `GET` | `/api/distribution` | viewer | How one measure is spread across the machines in view. `?measure=`, `config=`, `split=`. See [below](#groups-history-and-the-components-tab). |
+| `GET` | `/api/heatmap` | viewer | Every machine in view against every graded component. `?encoding=`, `sort=`, `dir=`. See [below](#groups-history-and-the-components-tab). |
+| `GET` | `/api/machines.csv` | viewer | The machines in view as a CSV download. See [below](#csv). |
+| `GET` | `/api/findings.csv` | viewer | Every finding on the machines in view as a CSV download, quieted ones included with their state. See [below](#csv). |
 | `GET` | `/api/compare` | viewer | Two to four runs head to head. `?runs=4,2` by run id, or `?keys=a,b` for the latest run of each. See [below](#comparing-runs). |
+| `POST` | `/api/triage` | **contributor** or **admin** | Acknowledge or snooze one finding on one machine, or clear either. See [below](#triage). |
+| `GET` | `/api/suppressions` | viewer | The suppression rules the caller may see. See [below](#suppression-rules). |
+| `POST` | `/api/suppressions` | **admin** | Make a suppression rule. `201` with the rule. See [below](#suppression-rules). |
+| `DELETE` | `/api/suppressions/{id}` | **admin** | Remove a suppression rule. `204`. See [below](#suppression-rules). |
 | `POST` | `/api/upload` | **contributor**, or an ingest token | Submit one result document. The only endpoint a token is accepted on. See [below](#submitting-a-result). |
-| `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for a viewer. |
-| `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`. See [Metrics](Metrics). |
+| `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for anyone else. |
+| `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`; `404` while it is off. See [Metrics](Metrics). |
 | `GET` | `/auth/login` | anyone | Starts the OIDC redirect. `?next=` is honoured only if it stays on this site. |
 | `GET` | `/auth/callback` | the provider | Completes sign-in and sets the session cookie. |
 | `POST` | `/auth/logout` | anyone | Drops the session. A `POST` so a link someone is tricked into following cannot sign them out. |
+| `GET` | `/auth/signed-out` | anyone | Where signing out lands: a page that says this dashboard has forgotten the session, and that the identity provider may not have. It needs no session and starts none. |
+
+Every `/api/` route other than `/api/health` answers `401` without a session —
+or, for `/api/upload`, without an ingest token either. The roles nest: a
+contributor may do everything a viewer may, an admin everything a contributor
+may. An ingest token is accepted on `/api/upload` and nowhere else, which
+includes the triage and suppression routes.
 
 With `auth.mode = "none"` every caller is an administrator, which is why that
 mode is refused on anything but a loopback bind.
 
 ## Filtering
 
-`/api/snapshot` and `/api/machine/{key}` take the same query parameters as the
-dashboard's filter row, because the dashboard is just calling this:
+`/api/snapshot`, `/api/groups`, `/api/timeline`, `/api/changes`,
+`/api/distribution`, `/api/heatmap`, `/api/machines.csv` and
+`/api/findings.csv` take the same query parameters as the dashboard's filter
+row, because the dashboard is just calling them. (`/api/machine/{key}`,
+`/api/compare` and `/api/suppressions` take none of them.)
 
 | Parameter | Example | Means |
 | --- | --- | --- |
@@ -41,7 +63,16 @@ dashboard's filter row, because the dashboard is just calling this:
 | `tags` | `tags=site=glasgow,ring=canary` | Only machines carrying all of these `--tag` labels. |
 | `cohort` | `cohort=<cohort id>` | Only members of one hardware-and-configuration group. |
 | `q` | `q=thinkpad` | Substring match on hostname, serial, asset tag, CPU model, and any tag **value**. Not tag keys — searching `site` should not return every machine that has one. |
-| `flag` | `flag=stale` | Only machines carrying that [finding code](Findings). |
+| `flag` | `flag=stale` | Only machines carrying that [finding code](Findings). Quieted findings still count: "which machines have this" is a question about the machines. |
+| `model` | `model=Dell Inc. Latitude 7440` | Only machines whose system model is exactly this, as the machine reports it. |
+| `cpu` | `cpu=<CPU model>` | Only machines whose CPU model is exactly this. |
+| `os` | `os=<OS>` | Only machines whose OS is exactly this. |
+| `lifecycle` | `lifecycle=replace` | Only machines with that [lifecycle verdict](Findings#what-the-findings-lead-to): `replace`, `repair`, `investigate`, `watch` or `keep`. Anything else is a `400` naming the five, rather than an empty fleet. |
+
+`model`, `cpu` and `os` are the exact values the [Groups view](#groups-history-and-the-components-tab)
+groups by, so a group can be opened as a filter. An empty value is no filter.
+A value that is not a number where one is wanted (`since_days=soon`) is a `400`.
+A filter that matches nothing is not an error: it returns an empty fleet.
 
 ```
 curl -s 'http://127.0.0.1:8787/api/snapshot?tags=site=glasgow&flag=grade_low' \
@@ -82,12 +113,402 @@ sign-in configured, the same request without a session is a `401`:
   "scopes": [],
   "authenticated": false,
   "sign_in_enabled": false,
-  "may_rescan": true
+  "may_rescan": true,
+  "may_upload": true,
+  "may_triage": true,
+  "may_suppress": true,
+  "public_url": "http://127.0.0.1:8787"
 }
 ```
 
 `authenticated: false` with `role: admin` is the honest description of
 `auth.mode = "none"`: nobody signed in, and everybody is an administrator.
+
+The `may_*` flags are what the dashboard uses to decide which buttons to show,
+and the server refuses regardless — hiding a button is courtesy, the refusal is
+the control:
+
+| Field | True for |
+| --- | --- |
+| `may_rescan` | `admin` |
+| `may_upload` | `contributor` and `admin`; the upload still needs `upload_dir` |
+| `may_triage` | `contributor` and `admin`: acknowledge, snooze, and clear either. See [Triage](#triage) |
+| `may_suppress` | `admin`: create and remove suppression rules. See [Suppression rules](#suppression-rules) |
+
+`public_url` is `[server] public_url`, without a trailing slash. The printed
+report names it as its source. It is the address every sign-in redirects back
+to, so it holds nothing secret.
+
+## Findings, live and quieted
+
+`GET /api/snapshot` returns `version`, `build`, `generated_at`, `thresholds`,
+`threshold_overrides`, `summary`, `machines`, `cohorts` and `flags` — the
+findings. Each finding in `flags`, here and in `/api/machine/{key}`, carries:
+
+| Field | Meaning |
+| --- | --- |
+| `severity` | `critical`, `warning` or `info`. |
+| `kind` | The queue: `machine`, `measurement` or `coverage`. |
+| `code` | The stable [rule code](Findings). |
+| `machine_key`, `hostname` | The machine it is on. |
+| `headline`, `detail` | The short line and the full explanation. Where the detail states a threshold it quotes the one *this machine* was judged by. |
+| `triage` | **`null` while the finding is live.** Otherwise what somebody has said about it — see below. |
+
+**0.10.0.** `triage` is an object when the finding has been
+[acknowledged, snoozed or suppressed](Findings#acknowledge-snooze-suppress):
+
+```json
+{
+  "state": "acknowledged",
+  "by": "Local access",
+  "at": "...",
+  "note": "fan replaced on order",
+  "severity": "warning"
+}
+```
+
+| Field | Present |
+| --- | --- |
+| `state` | Always: `acknowledged`, `snoozed` or `suppressed`. |
+| `by`, `at` | Always: the display name of who said so, and when, RFC 3339. `note` is there too, `null` when none was given. |
+| `severity` | Acknowledgements and snoozes: the severity the finding had when it was recorded. It lapses if the finding gets worse than this. |
+| `until` | Snoozes only: the day, UTC, the finding comes back, as `YYYY-MM-DD`. |
+| `rule`, `reach`, `tags` | Suppressions only: the rule's id, what it reaches (`machine`, `tags` or `fleet`), and for a tag rule the tags. |
+
+A quieted finding is still in `flags`: it is computed and kept, still counts
+towards the lifecycle verdict, and the history ignores triage. What it stops
+doing is counting as **needing attention**. So, in the summary and in each group:
+
+- **`critical`, `warnings`, `info` and `machines_flagged` count live findings
+  only.** With nothing acknowledged, snoozed or suppressed they are what they
+  always were.
+- **`quieted`** is new: `{ "acknowledged", "snoozed", "suppressed" }`, the
+  quieted findings counted by how.
+
+There is no `triage=` filter, since the client already has each finding's state.
+In [`/metrics`](Metrics) the older `findings` and `machines_flagged` still count
+every finding, so an alert written on them means what it did.
+
+Each machine also carries its `lifecycle` — `{ "verdict", "reasons", "uncertain",
+"caveats" }`, the verdict being `replace`, `repair`, `investigate`, `watch` or
+`keep` — and an `age_estimate` of `{ "months", "basis" }`, the basis being
+`upper_bound` (from the CPU's launch) or `firmware`. The counts per verdict are
+`summary.lifecycle`. There is no endpoint of its own: filter with `lifecycle=`.
+
+Each entry in a machine's `components` carries `cohort_delta_pct`: the
+percentage difference from the median of the same component across the
+machine's cohort, `null` when fewer than `min_cohort` machines measured it. Like
+the cohort's own median it is worked out across the whole index, not the
+filtered view.
+
+## Thresholds and overrides
+
+**0.10.0.** `GET /api/snapshot` — and `/api/groups` — carries the fleet-wide
+`thresholds`, each by the name `[thresholds]` uses: `min_cohort`, `cohort_z`,
+`cohort_min_shortfall`, `mad_floor_frac`, `regression_frac`, `stale_days`,
+`battery_health_pct`, `unstable_cpu_subtests`, `drive_wear_pct`,
+`drive_spare_pct`, `disk_free_pct`, `disk_free_critical_pct`,
+`firmware_behind_days`, `firmware_old_years` and `replace_age_years`. What each
+means is in [Findings](Findings#thresholds).
+
+The snapshot also carries `threshold_overrides`, the
+[`[[thresholds.overrides]]`](Findings#different-lines-for-some-machines) rules in
+the order they are tried:
+
+```json
+{ "name": "kiosks", "system_model": "HP t640 Thin Client",
+  "set": { "disk_free_pct": 5, "disk_free_critical_pct": 2 } }
+```
+
+`name` is as configured, or made from what the rule picks. `tags`,
+`system_model` and `cpu_model` appear only when the rule gives them. `set` is
+threshold name to value.
+
+Each machine carries **`overridden_by`**: the rules that changed how it was
+judged, each as `{ "name", "set" }`, holding only the thresholds that rule
+supplied — a threshold an earlier rule supplied first is not listed against a
+later one. An empty array means the fleet-wide lines applied. A machine's
+findings, its stale state and its lifecycle verdict are all judged by its own
+lines.
+
+## Drives, disks and firmware
+
+**0.10.0.** Each machine in `/api/snapshot` and `/api/machine/{key}` carries
+what the drive, disk and firmware findings read:
+
+| Field | Meaning |
+| --- | --- |
+| `bios_version`, `bios_date` | The firmware's own version string and its `YYYY-MM-DD` date. Absent for results from before loadbearer 1.6.0, and for runs indexed before 0.10.0 until `scan --reindex`. |
+| `worst_drive_wear_pct` | The highest endurance used across every drive of the latest run; or the boot drive's, from the age evidence, where no drive table was recorded. |
+| `disk_low_mount`, `disk_low_free_pct`, `disk_low_free_bytes` | The fixed volume with the least free space as a share of its size: which, and how much is free. Removable media and volumes under 8 GiB are left out. |
+
+`/api/machine/{key}` adds **`drives`**: every drive of the latest run, in the
+order the document listed them. Each has `position`, `device`, `interface`,
+`model`, `power_on_hours`, `power_cycles`, `unsafe_shutdowns`,
+`percentage_used`, `available_spare_pct`, `data_written_tb`, `media_errors` and
+`critical_warning`. All but the hours may be `null`, and an absent figure is
+never read as zero. `drives` is empty for a run from before loadbearer 1.6.0,
+for one made without admin or root, and for one indexed before 0.10.0 until
+`scan --reindex`.
+
+## Groups, history and the Components tab
+
+All five take the [filter parameters](#filtering), applied exactly as they are
+to the snapshot, with the caller's scope applied first — so every count is made
+of machines they can see. A malformed request is judged before the fleet is
+looked at, and answered `400` with a message that names what is accepted.
+
+### `GET /api/groups`
+
+**0.10.0.** The machines in view grouped by one dimension. `?by=` is `model`,
+`cpu`, `os` or `tag:<key>`; left out, it is the system model if any machine in
+view recorded one, otherwise the first tag key (alphabetically), otherwise the CPU. Anything else
+is a `400`.
+
+The response has `by`, `dimensions` (everything the machines in view could have
+been grouped by — a scoped caller is never offered a tag key that only exists on
+machines they cannot see), `machines`, `thresholds` and `groups`. Each group:
+
+| Field | Meaning |
+| --- | --- |
+| `value` | The group's value, or `null` for the machines with none — untagged, or no system model recorded. They are a group of their own, so the groups' `machines` add up to the machines in view. |
+| `machines` | How many. |
+| `grades`, `median_score`, `p10_score`, `p90_score` | Description: the grade mix and the score spread. |
+| `median_cohort_delta_pct`, `with_cohort` | **The headline**: the median, over members that have one, of each machine's difference from the median of identical machines; and how many members it is drawn from. Raw score mostly measures how old a site's hardware is. |
+| `thin` | `true` when `with_cohort` is below `min_cohort`: too few to compare. |
+| `median_trend_pct`, `with_trend` | The same, for each machine against its own earlier runs. |
+| `flagged`, `machines_critical` | Members with a live critical or warning finding, and with a live critical one. |
+| `critical`, `warnings`, `info` | Live findings, not machines. |
+| `quieted` | `{ acknowledged, snoozed, suppressed }`, as in the summary. |
+| `queues` | Findings per queue: `{ machine, measurement, coverage }`. |
+| `top_flags` | The commonest critical and warning findings among the members, at most three. |
+| `stale`, `median_max_age_months`, `with_age` | Members past their stale line; the median upper-bound age of those whose CPU the launch table knows, and how many that is. |
+| `replace`, `repair` | Members whose lifecycle verdict is replace, and repair. |
+
+### `GET /api/timeline`
+
+**0.10.0.** The fleet at each of the last weeks. `?weeks=` is a whole number
+from 4 to 26; left out, you get all 26, which is what the server keeps. Anything
+else is a `400`. The response is `generated_at`, `weeks` and `points`, oldest
+first — fewer than `weeks` plus one when the data does not go back that far.
+Each point has `at` (`YYYY-MM-DD`), `machines`, `grades`, `median_score`,
+`machines_flagged`, `machines_critical`, `critical`, `warnings` and `info`
+(findings, not machines), `queues` and `stale`.
+
+The past is **reconstructed** from the runs already indexed, judged by today's
+rules and thresholds, and shown under the tags each machine carries now. It is
+judged by the rules alone: triage plays no part. What that means in practice is
+in the
+[README](https://github.com/issinoho/loadbearer-fleet#what-changed-and-the-fleet-over-time).
+
+### `GET /api/changes`
+
+**0.10.0.** What changed between now and a week, four weeks or thirteen weeks
+ago. `?window=` is `1`, `4` or `13`, and left out it is `1`; anything else is a
+`400` rather than being rounded. The response:
+
+| Field | Meaning |
+| --- | --- |
+| `window_weeks`, `from`, `to` | The window, and the two dates compared, `YYYY-MM-DD`. |
+| `baseline_empty` | `true` when nothing in view had been measured by `from`. Every list is then empty, rather than the whole fleet being reported as new. |
+| `counts` | `new_findings`, `new_machine_findings` and `resolved`, each `{ critical, warning, info }`; and `worsened`, `eased`, `machines_added`, `machines_added_flagged`, `grades_down`, `grades_up`. |
+| `new_findings`, `resolved` | Findings that appeared or went away: `machine_key`, `hostname`, `code`, `severity`, `kind`, `headline`, and `new_machine` for one on a machine not yet measured at `from`. |
+| `worsened`, `eased` | The same finding at another severity: `machine_key`, `hostname`, `code`, `kind`, `from`, `to`, `headline`. |
+| `machines_added` | `machine_key`, `hostname`, `grade`, `flagged`. |
+| `grade_changes` | `machine_key`, `hostname`, `from`, `to`, and `direction`: `down`, `up` or `changed`. Down first. |
+
+### `GET /api/distribution`
+
+How one measure is spread across the machines in view: the Components tab's
+histogram.
+
+| Parameter | Means |
+| --- | --- |
+| `measure` | `overall` (the default), a component such as `disk`, or `component/subtest` such as `disk/seq_read`. |
+| `config` | A measurement configuration, as `preset\|profile\|baseline\|build_isa`. Left out, the one with the most machines. |
+| `split` | A grouping dimension, as `by=` on `/api/groups`: adds each group's p10-to-p90 range and median. |
+
+A malformed `measure` or `split`, a measure no machine in view has, or a
+`config` none of them was measured under, is a `400` naming what there is — made
+from the caller's own view, so it names nothing they cannot see. The response
+holds `measure`, `kind` (`overall`, `component` or `subtest`), `label`, `unit`
+(`score`, or the subtest's own unit), `direction` and `direction_note`,
+`statistic` (`median` or `peak`, for a subtest), `counted` (`false` for network,
+GPU and informational subtests, which are never part of a grade), the `config`
+drawn and its `config_label`, every `configurations` option with its machine
+count, `machines`, `included`, `left_out`, `median`, `p10`, `p90`, `bins`,
+`values` (one per machine drawn), `overall_machines`, `measures` (the picker),
+`dimensions`, `split` and `min_cohort`.
+
+**Nothing is left out silently**: `included` and every `left_out` entry add up
+to `machines`. Each `left_out` entry has a `reason` — `not_measured`,
+`other_configuration`, `other_unit` or `other_statistic` — a machine count and a
+`detail`. A split marks groups of fewer than `min_cohort` machines `thin`.
+
+### `GET /api/heatmap`
+
+Every machine in view against every graded component.
+
+| Parameter | Means |
+| --- | --- |
+| `encoding` | `cohort` (the default): each cell against the same component on identical machines. Or `grade`: the component's grade and score against the reference baseline. |
+| `sort` | `overall` (the default, weakest first), `host`, or a graded component. |
+| `dir` | `asc` (the default) or `desc`. Machines with no value for the sort go last either way. |
+
+An unknown encoding, a sort that is not a column, or a `dir` that is not `asc`
+or `desc` is a `400`. The response holds `encoding`, `sort`, `dir`, `components`
+(one column each), `machines` in view, `shown`, `cap`, `weak`, `without_peers`,
+`min_cohort` and `rows`. **At most 200 rows** come back, after sorting; `shown`
+against `machines` says when there are more, and `weak` counts weak cells across
+every machine in view, not only those shown. Each row has `key`, `hostname`,
+`grade`, `score`, `cohort_delta_pct` and `cells`; each cell has `component`,
+`measured`, `score`, `grade`, `cohort_delta_pct` and `weak`.
+
+`cohort_delta_pct` is `null` where the cohort has fewer than `min_cohort`
+measurements of that component: no peer group, which is not the same as average.
+**`weak` is the [`component_weak`](Findings#the-machine) finding**, read from the
+same rule, so a cell is never unmarked on a machine carrying it.
+
+## Triage
+
+**0.10.0.** `POST /api/triage` acknowledges or snoozes one finding on one
+machine, or clears either. It needs a `contributor` or an `admin`, and the
+machine has to be within their scope.
+
+```json
+{ "machine_key": "SN-WIN-0001", "code": "thermal_limited", "action": "acknowledge",
+  "note": "fan replaced on order" }
+```
+
+| Field | |
+| --- | --- |
+| `machine_key`, `code` | The finding: the same rule on the same machine. |
+| `action` | `acknowledge`, `snooze` or `clear`. |
+| `until` | A snooze, and only a snooze: `YYYY-MM-DD`, UTC, the day the finding comes back. It has to be after today and at most 365 days out; longer than that is a suppression. |
+| `note` | Optional. One line of plain text, at most 500 characters. |
+
+The answer is the finding's triage afterwards, read back through the same
+projection every view uses:
+
+```json
+{
+  "machine_key": "SN-WIN-0001",
+  "code": "thermal_limited",
+  "triage": { "state": "acknowledged", "by": "Local access", "at": "...",
+              "note": "fan replaced on order", "severity": "warning" }
+}
+```
+
+`triage` is `null` when the finding is live, which after a `clear` it is —
+unless a suppression rule still holds it, and then it says so.
+
+The checks run cheapest and least revealing first:
+
+| | |
+| --- | --- |
+| The caller may triage | `contributor` or `admin`. `403` for a viewer. |
+| The body is `application/json` | The CSRF defence, as on upload. `400`. |
+| The machine is in the caller's view | `404`, the same answer as a machine that does not exist. |
+| The rule is one this server raises | `400` if the code is not a rule. |
+| The finding is raised on that machine now | `400` for an acknowledge or snooze: one of an absent finding would apply, unannounced, whenever it next appears. `clear` is not asked this. |
+| The fields make sense together | `400` for an unknown `action`, a snooze with no `until`, an `until` that is not a date or is out of range, an `until` on an acknowledgement, and a note that is too long or has a control character in it. |
+
+There is one record per finding, so the latest word replaces the one before:
+snoozing an acknowledged finding replaces the acknowledgement. A rule that can
+raise more than one finding on a machine (`component_weak`) is triaged as one, by
+the worst of them. When an acknowledgement or snooze ends is in
+[Findings](Findings#acknowledge-snooze-suppress). Every change is logged with who
+made it.
+
+### Suppression rules
+
+`GET /api/suppressions` lists the rules the caller may see, as an array. Any
+signed-in caller may ask. A rule can name a machine and tag values, so a scoped
+caller is shown only the rules that say nothing about machines outside their
+scope: fleet-wide rules, rules for a machine they can see, and tag rules that
+pick out one of their machines or sit wholly within their scope. An unscoped
+caller sees them all.
+
+`POST /api/suppressions` makes one, for an **admin**:
+
+```json
+{ "code": "partial_run", "note": "known collector quirk" }
+```
+
+| Field | |
+| --- | --- |
+| `code` | Required: a rule code. |
+| `machine_key` | One machine. |
+| `tags` | Every machine carrying all of these tags, as `{ "site": "edinburgh" }`. **This is the only way to suppress by tag** — the dashboard does not offer it yet. |
+| `note` | Optional, as above. |
+
+Give `machine_key` or `tags`, not both; give neither for the whole fleet.
+Unknown fields are refused. The answer is `201` and the rule:
+
+```json
+{ "id": 1, "code": "partial_run", "machine_key": null, "tags": null,
+  "note": "known collector quirk", "by": "Local access", "at": "...",
+  "reach": "fleet", "hostname": null }
+```
+
+`reach` is `machine`, `tags` or `fleet`; `hostname` is filled in for a machine
+rule. Errors: `403` for anyone but an admin; `400` for a body that is not JSON,
+a code that is not a rule, an empty `tags`, a tag with an empty key or value,
+both `machine_key` and `tags`, or a bad note; `404` for a `machine_key` not in
+the caller's view; and **`409`** when the same rule already exists, naming the
+one that does, so it is not made twice and needing to be removed twice.
+
+`DELETE /api/suppressions/{id}` removes one, for an **admin**, and answers `204`
+with no body; `403` for anyone else. A rule the caller could not see in the list
+is `404`, as if it did not exist. With no body there is no content type to
+require: the session cookie is `SameSite=Lax`, which a browser does not send on a
+cross-site `DELETE`, and a cross-origin `DELETE` is preflighted and nothing here
+answers CORS.
+
+## CSV
+
+`GET /api/machines.csv` and `GET /api/findings.csv` are the machine table and
+the findings queue as files. They take the [filter parameters](#filtering) and
+are projected for the caller exactly as `/api/snapshot` is — the same session
+check, the same tag scope, the same filter — so a scoped caller's file holds
+their machines and findings and nothing else. An unknown filter value is the
+same `400`.
+
+The response is `text/csv; charset=utf-8` with `Content-Disposition: attachment;
+filename="loadbearer-fleet-machines-<date>.csv"` (or `-findings-`; the date is
+UTC) and `Cache-Control: no-store`. The body starts with a **byte-order mark**,
+because Excel on Windows reads UTF-8 without one as the local code page.
+`report --csv machines|findings` writes the same rows without it.
+
+The encoding is fixed so a program can read it as well as a person: a header
+row, the column order as below, numbers as plain decimals (no thousands
+separator, a `.` point), an empty cell for a missing value, times in RFC 3339
+UTC to the second, RFC 4180 quoting, and CRLF line ends on every platform.
+**A text cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is
+written with a `'` in front**, so a hostname, tag, note or finding cannot run as
+a formula in a spreadsheet. A script reading the file should strip it. Numbers
+are never prefixed.
+
+**Machines**, one row each, by hostname: `hostname`, `machine_key`, `key_kind`,
+`serial`, `asset_tag`, `system_model`, `cpu_model`, `cpu_cores`, `ram_bytes`,
+`os`, `arch`, `grade`, `score`, `cohort`, `cohort_delta_pct`, `trend_pct`,
+`lifecycle`, `lifecycle_reason` (the first reason), `lifecycle_remeasure_first`,
+`age_estimate_months`, `age_estimate_basis`, `live_critical`, `live_warning`,
+`taken_at`, `age_days`, `runs`, `bios_version`, `bios_date`,
+`worst_drive_wear_pct`, `drive_power_on_hours`, `disk_low_mount`,
+`disk_low_free_pct`, `disk_low_free_bytes` and `overridden_by` (the rule names,
+separated by `; `). Then one `tag:<key>` column for each tag key any machine in
+the file carries, sorted by key — the prefix means a tag cannot be mistaken for
+a fixed column, and a scoped caller's file has columns only for keys their
+machines carry.
+
+**Findings**, one row each, most severe first: `severity`, `queue`, `code`,
+`hostname`, `machine_key`, `headline`, `detail`, `state` (`live`,
+`acknowledged`, `snoozed` or `suppressed`), `triage_by`, `triage_at`,
+`triage_until`, `triage_note`, `suppression_rule`, `suppression_reach` and
+`severity_when_quieted`; then the machines' `tag:<key>` columns. **It holds every
+finding in view** — informational, acknowledged, snoozed and suppressed ones
+too, each with its state — however the queue on screen is filtered.
 
 ## Comparing runs
 
@@ -409,4 +830,5 @@ content-security-policy: default-src 'self'; img-src 'self' data:; object-src 'n
                          base-uri 'none'; frame-ancestors 'none'; form-action 'self'
 x-content-type-options: nosniff
 referrer-policy: no-referrer
+cross-origin-opener-policy: same-origin
 ```

@@ -389,10 +389,11 @@ role = "viewer"
 
 `group` is matched **exactly** against the claim, so it has to be the same
 string as in `users_database.yml`. A group that already has a grant needs
-nothing here. `viewer` reads everything and cannot trigger a rescan; add
-`tags = { site = "glasgow" }` to scope them to part of the estate.
+nothing here. `viewer` reads everything and cannot trigger a rescan or
+acknowledge a finding; add `tags = { site = "glasgow" }` to scope them to part
+of the estate.
 
-**To let somebody submit results**, give them a second group rather than
+**To let somebody submit results, or acknowledge and snooze findings**, give them a second group rather than
 changing the first — the most privileged matching grant wins, so being in both
 is harmless and removing one line is how you undo it:
 
