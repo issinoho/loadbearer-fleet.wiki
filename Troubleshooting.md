@@ -364,8 +364,12 @@ The machine also has to be in the caller's scope. A machine outside it is a
 
 Suppressing is for an `admin` only (`may_suppress` in `/api/me`), because a rule
 by tag or across the fleet reaches past any one scope. The dashboard suppresses
-for one machine or the whole fleet. **A rule by tags is API-only**: `POST
-/api/suppressions` with `tags`, as in [HTTP API](HTTP-API#suppression-rules).
+for **This machine**, **Machines tagged…** or **Fleet-wide**; **0.13.0.** the
+tag choice is there from that release, and before it a rule by tags was
+API-only, through `POST /api/suppressions` with `tags`, as in
+[HTTP API](HTTP-API#suppression-rules). An admin whose grant is limited to tags
+does not see **Fleet-wide**, and cannot remove a rule that reaches past their
+scope; that is by design, and only an unscoped admin can.
 
 ### A finding I acknowledged has come back
 

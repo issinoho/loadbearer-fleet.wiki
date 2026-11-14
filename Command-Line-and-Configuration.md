@@ -66,6 +66,8 @@ What's in the index right now.
 
 Executive summary, cohorts and red flags across the whole index.
 
+Machines that have only ever reported a skipped run have no result, so they are counted on one line, not listed; `--json` carries the list.
+
 | Option | What it does |
 | --- | --- |
 | `--json` | Emit the whole snapshot as JSON — the same shape the web UI will consume, so what the dashboard shows can be diffed and scripted. |
@@ -95,7 +97,7 @@ Serve the web dashboard.
 
 Remove a machine from the index, the documents archived for it, and what has been recorded about its findings.
 
-For a decommissioned machine, or a removal request. Deleting its result file from the collection folder is not enough on its own: a scan only ever adds, so the run stays indexed until something removes it. Its acknowledgements, snoozes and the suppressions naming it alone go from the state file too; rules by tag or across the fleet stay.
+For a decommissioned machine, or a removal request. Deleting its result file from the collection folder is not enough on its own: a scan only ever adds, so the run stays indexed until something removes it. Its acknowledgements, snoozes and the suppressions naming it alone go from the state file too; rules by tag or across the fleet stay. Its run status record goes as well, so a machine that was only ever skipped can be forgotten the same way; a status file still in the upload folder is listed, since the next scan would read it again.
 
 | Argument | Required | What it is |
 | --- | --- | --- |
@@ -397,10 +399,15 @@ token = ""
 #
 # webhook_url = "https://PUT-THE-URL-OF-YOUR-WEBHOOK-RECEIVER-HERE"
 
-# Optional. Signs every request with X-Loadbearer-Signature: sha256=<hex>,
-# the HMAC-SHA256 of the body with this as the key, so the receiver can tell
-# it came from here. A secret: treat this file as you would any other that
-# holds one. Generate something long and random rather than choosing it.
+# Optional. Signs every request, so the receiver can tell it came from here and
+# when: X-Loadbearer-Signature-V2: sha256=<hex> is the HMAC-SHA256, with this
+# as the key, of "<timestamp>.<body>", where the timestamp is the decimal Unix
+# seconds in X-Loadbearer-Timestamp. Verify it, and reject a timestamp more
+# than a few minutes old, so a captured request cannot be replayed. The older
+# X-Loadbearer-Signature (the HMAC of the body alone) is still sent for
+# receivers that predate this. A secret: treat this file as you would any
+# other that holds one. Generate something long and random rather than
+# choosing it.
 secret = ""
 
 # Send as soon as a scan finds a critical finding that was not critical before

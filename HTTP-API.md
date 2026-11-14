@@ -134,7 +134,7 @@ the control:
 | `may_rescan` | `admin` |
 | `may_upload` | `contributor` and `admin`; the upload still needs `upload_dir` |
 | `may_triage` | `contributor` and `admin`: acknowledge, snooze, and clear either. See [Triage](#triage) |
-| `may_suppress` | `admin`: create and remove suppression rules. See [Suppression rules](#suppression-rules) |
+| `may_suppress` | `admin`: create and remove suppression rules, a scoped admin only inside their scope. See [Suppression rules](#suppression-rules) |
 
 `public_url` is `[server] public_url`, without a trailing slash. The printed
 report names it as its source. It is the address every sign-in redirects back
@@ -460,7 +460,9 @@ signed-in caller may ask. A rule can name a machine and tag values, so a scoped
 caller is shown only the rules that say nothing about machines outside their
 scope: fleet-wide rules, rules for a machine they can see, and tag rules that
 pick out one of their machines or sit wholly within their scope. An unscoped
-caller sees them all.
+caller sees them all. **0.13.0.** Each rule also says `removable`: `true` if this
+caller may remove it, `false` for a rule a scoped caller can see but that
+reaches wider than their scope. An unscoped caller's are all `true`.
 
 `POST /api/suppressions` makes one, for an **admin**:
 
@@ -472,7 +474,7 @@ caller sees them all.
 | --- | --- |
 | `code` | Required: a rule code. |
 | `machine_key` | One machine. |
-| `tags` | Every machine carrying all of these tags, as `{ "site": "edinburgh" }`. **This is the only way to suppress by tag** — the dashboard does not offer it yet. |
+| `tags` | Every machine carrying all of these tags, as `{ "site": "edinburgh" }`. The dashboard's **Machines tagged…** (**0.13.0.**) sends this. |
 | `note` | Optional, as above. |
 
 Give `machine_key` or `tags`, not both; give neither for the whole fleet.
@@ -481,19 +483,23 @@ Unknown fields are refused. The answer is `201` and the rule:
 ```json
 { "id": 1, "code": "partial_run", "machine_key": null, "tags": null,
   "note": "known collector quirk", "by": "Local access", "at": "...",
-  "reach": "fleet", "hostname": null }
+  "reach": "fleet", "hostname": null, "removable": true }
 ```
 
 `reach` is `machine`, `tags` or `fleet`; `hostname` is filled in for a machine
-rule. Errors: `403` for anyone but an admin; `400` for a body that is not JSON,
+rule. Errors: `403` for anyone but an admin, and **0.13.0.** for a scoped
+admin making a fleet-wide rule, or a rule by tag whose tags do not include every
+tag of one of their scopes; `400` for a body that is not JSON,
 a code that is not a rule, an empty `tags`, a tag with an empty key or value,
 both `machine_key` and `tags`, or a bad note; `404` for a `machine_key` not in
 the caller's view; and **`409`** when the same rule already exists, naming the
 one that does, so it is not made twice and needing to be removed twice.
 
 `DELETE /api/suppressions/{id}` removes one, for an **admin**, and answers `204`
-with no body; `403` for anyone else. A rule the caller could not see in the list
-is `404`, as if it did not exist. With no body there is no content type to
+with no body; `403` for anyone else, and **0.13.0.** for a scoped admin removing
+a rule they can see but that reaches wider than their scope (`removable` is
+`false`). A rule the caller could not see in the list is `404`, as if it did not
+exist. With no body there is no content type to
 require: the session cookie is `SameSite=Lax`, which a browser does not send on a
 cross-site `DELETE`, and a cross-origin `DELETE` is preflighted and nothing here
 answers CORS.

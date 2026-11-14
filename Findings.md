@@ -199,9 +199,19 @@ quieted, because "which machines have this" is a question about the machines.
 **Who may.** A viewer sees it. A `contributor` or `admin` may acknowledge,
 snooze or undo either, on the machines in their scope. Only an `admin` may
 create or remove a suppression, because a rule by tag or across the fleet
-reaches past any one scope. On the dashboard an admin suppresses for one machine
-or the whole fleet; **a rule by tags is API-only**, through `POST
-/api/suppressions` with `tags`. Every change is logged with who made it. The
+reaches past any one scope. On the dashboard an admin suppresses for **This
+machine**, for **Machines tagged…** — **0.13.0.** a key and a value picked from
+the tags the machines in view carry, offered only where some machine has a tag —
+or for **Fleet-wide**; the same rule is `POST /api/suppressions` with `tags`.
+
+**0.13.0.** A rule made by an admin whose grant is limited to tags stays inside
+their scope. They cannot make a fleet-wide rule, or a rule by tag that does not
+include every tag of one of their scopes; the dashboard hides **Fleet-wide** for
+them and adds their scope's tags to a rule by tag. They can remove only a rule
+wholly inside their scope, and **Remove rule** is not offered on one they can
+see that reaches wider. An unscoped admin is unchanged, and rules made before
+0.13.0 are not altered; only an unscoped admin can remove one that reaches
+wider. Every change is logged with who made it. The
 endpoints are in [HTTP API](HTTP-API#triage).
 
 **How an acknowledgement ends.** Each time the snapshot is rebuilt — after a

@@ -86,7 +86,9 @@ tags = { site = "glasgow" }     # and only machines tagged this way
 may also submit results through the dashboard or the API, and acknowledge or
 snooze a finding on a machine in their scope; an `admin` does everything a
 contributor does and may also suppress a finding — for one machine, a set of
-tags or the whole fleet — and trigger a rescan. Submitting results does nothing
+tags or the whole fleet — and trigger a rescan. **0.13.0.** An `admin` whose grant
+has `tags` may suppress only inside that scope: for a machine in it, or a set of
+tags that includes the scope's own, never fleet-wide. Submitting results does nothing
 unless `[server] upload_dir` is set — see
 [Submitting a result](HTTP-API#submitting-a-result) — but acknowledging and
 snoozing need no setting. `GET /api/me` says which of these the caller may do:
