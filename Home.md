@@ -23,7 +23,7 @@ each step rather than a paragraph of caveats:
 | Page | What it holds |
 | --- | --- |
 | [Command line and configuration](Command-Line-and-Configuration) | Every command, every option, every configuration key. **Generated** from the definitions in the binary by `loadbearer-fleet reference`, so it cannot describe a flag that does not exist. |
-| [Findings](Findings) | All twenty-one rules the red-flag engine has — code, severity, what fires it, what it is asking you to do — every threshold with its default and how to set a different line for some machines, how a finding is acknowledged, snoozed or suppressed, and what the findings lead to. |
+| [Findings](Findings) | All twenty-two rules the red-flag engine has — code, severity, what fires it, what it is asking you to do — every threshold with its default and how to set a different line for some machines, how a finding is acknowledged, snoozed or suppressed, and what the findings lead to. |
 | [HTTP API](HTTP-API) | Every endpoint, who may call it, the filter parameters, and how authorization is applied. The dashboard uses nothing else. |
 | [Metrics](Metrics) | The full Prometheus surface, the three worth paging on, which counts include findings somebody has acknowledged, and why alerting on *absence* matters as much as on age. |
 | [Notifications](Notifications) | The webhook: what is sent for a new critical finding and in a digest, how to check the signature, when nothing is sent, and what a failed delivery looks like. |

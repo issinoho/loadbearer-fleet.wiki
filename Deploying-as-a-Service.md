@@ -277,7 +277,7 @@ nothing in a result document says so. That is why it is a file of its own.
 **Take a `backup` before upgrading**, and keep the state file in whatever backs
 up the server: it is the one file here that cannot be regenerated. If the new
 release refuses what it finds, the copy is there. Drive, BIOS and volume details
-for runs already indexed fill in on `scan --reindex`.
+for runs already indexed fill in on `scan --reindex`. So do the OS release, memory layout, run, uptime and security details added in 0.12.0; the index gains its new columns and tables when it is opened, with no format change.
 
 ```bash
 sudo systemctl stop loadbearer-fleet

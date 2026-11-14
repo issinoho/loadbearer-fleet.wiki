@@ -431,13 +431,17 @@ set aside and rebuilt: see [the state file](#the-state-file-is-refused) below.
 Acknowledgements are kept for a machine that is missing from the index, so an
 index that is empty until its first scan does not wipe them.
 
+### A machine looks stale but its collector is running
+
+From 0.12.0, a loadbearer release after 1.8.1 tells the server when a scheduled run is skipped because the machine was on battery or busy. The machine's `stale` finding then says the collector is running and why the last attempt did not measure, and its page shows a *Last attempt* line. A machine that has only ever been skipped is listed as "tried, never measured" on the Overview. Nothing is wrong with the collector in either case; the machine was not in a state to be measured. See [Run status records](HTTP-API#run-status-records).
+
 ### Drives, disks and firmware are empty for machines I already had
 
 Those details are read from each document when it is indexed, so runs indexed
 before a release that records them have none until `scan --reindex`, which
 re-reads every document and is safe to repeat. They also need loadbearer 1.6.0
 or later on the machine, and the drive health counters need it run with admin or
-root.
+root. The same goes for the OS release, memory layout and run details from 0.12.0. The uptime and security posture appear only where a run was made with `--collect uptime,elevation,security`; a machine that did not ask shows nothing of them.
 
 ### `no machines need attention` and you don't believe it
 

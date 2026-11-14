@@ -1,6 +1,6 @@
 # Findings
 
-Every rule the red-flag engine has — twenty-one — what fires it, and what it is
+Every rule the red-flag engine has — twenty-two — what fires it, and what it is
 asking you to do about it. The [README](https://github.com/issinoho/loadbearer-fleet#three-queues-not-one-wall-of-red)
 explains why they are split into three queues; this is the catalogue.
 
@@ -25,6 +25,7 @@ A hardware decision: repair, replace, reassign.
 | `regressed` | `critical`, or `warning` if explained | 18% slower than its own earlier runs | This run is `regression_frac` below the median of the machine's earlier runs. Downgraded to a warning when the run was thermally limited, on battery or held back by its power settings, because then the drop is evidence about the run before it is evidence about the machine. |
 | `component_weak` | `warning` | disk graded D on an otherwise B machine | A **graded** component is at D or F and at least two grades below the machine overall. Network and GPU are excluded, because loadbearer deliberately keeps them out of the grade. This is also what the **weak** mark in the Components tab's heatmap shows: a cell is marked by the same rule that raises this finding, so a cell never looks fine on a machine carrying it. |
 | `battery_worn` | `warning` | Battery at 62% of design capacity | Full-charge capacity is below `battery_health_pct` of design. |
+| `secure_boot_off` | `warning` | Secure Boot is off | The machine booted through UEFI and its latest run read Secure Boot as off. **0.12.0.** |
 | `drive_failing` | `critical` | *drive* is reporting a critical warning | A drive's own health log has a critical-warning flag set — spare exhausted, overheating, reliability degraded, gone read-only. That is the drive saying it is in trouble, not an inference from a slow run. **0.10.0.** |
 | `drive_media_errors` | `warning` | *drive* has recorded N media error(s) | A drive has recorded at least one media error: a read it could not correct. A healthy drive's count is zero and stays there. **0.10.0.** |
 | `drive_worn` | `warning`, `critical` at 100% | *drive* has used N% of its rated endurance, or *drive* is down to N% spare capacity | A drive has used at least `drive_wear_pct` of its rated endurance, or has fewer than `drive_spare_pct` of its spare blocks left. Critical once the endurance used reaches 100%. The endurance figure is the vendor's estimate, not a failure prediction. A drive that reports no wear or spare figure — most hard disks, some SATA SSDs — is never guessed at. **0.10.0.** |
@@ -40,6 +41,20 @@ loadbearer 1.6.0 or later, and the drive health counters need it run with admin
 or root. They are empty for runs indexed before 0.10.0 until `scan --reindex`.
 `disk_nearly_full` reads `machine.disks`, so it works on results from any
 version.
+
+`secure_boot_off` needs a run made with `--collect security`, from a loadbearer
+release after 1.8.1. It is raised only when Secure Boot was **read** as off on a
+UEFI boot. A run that did not ask, a run that could not read it, a legacy-BIOS
+boot, and "off" beside a firmware mode that is missing or unknown all raise
+nothing. The detail says where the value comes from (`UEFISecureBootEnabled` in
+the registry on Windows, the `SecureBoot` EFI variable on Linux) and how to
+confirm it on the machine (`Confirm-SecureBootUEFI`, `mokutil --sb-state`).
+Off is sometimes deliberate, on lab and build machines and for unsigned drivers
+or kernels, so [suppress it](#acknowledge-snooze-suppress) for those by machine
+or by tag. It has no threshold and no part in the lifecycle verdict. It is the
+only finding drawn from the security posture: no TPM, no dm-crypt detected and a
+long uptime raise nothing. It is never sent to the critical webhook, and the
+digest counts it among the warnings without naming the machine.
 
 `component_weak` is the one worth reading carefully: a failing SSD in an
 otherwise healthy laptop is a part to replace rather than a machine to retire,
@@ -77,9 +92,13 @@ tell you the dashboard is describing less than you think.
 | Code | Severity | Headline you'll see | Fires when |
 | --- | --- | --- | --- |
 | `weak_identity` | `warning` | Attributed by hostname only | The result carried no firmware or OS identifier, so runs are grouped by a name that gets changed and reissued. This machine's history may be two machines, or may be sitting under an old name. Pre-1.3.0 loadbearer is the usual cause. |
-| `stale` | `info` | Last measured 140 days ago | Nothing newer than `stale_days`. The machine has stopped reporting, or has left. |
+| `stale` | `info` | Last measured 140 days ago | Nothing newer than `stale_days`. The machine has stopped reporting, or has left. From 0.12.0, if the machine has since told the server that a scheduled run was skipped, the detail adds that the collector is running and why the last attempt did not measure. The headline, severity and code do not change. |
 | `reimage_resets_identity` | `info` | Attributed by OS install ID | Keyed on `machine_id`, which is always readable but resets on reimage — so a reimaged machine will arrive as a new one. Normal for an unprivileged Linux sweep, where the DMI serial and UUID are root-only. |
 | `no_peer_group` | `info` | No peer group to compare against | Fewer than `min_cohort` machines share this hardware *and* configuration, so the comparison that matters most is switched off for it. |
+
+A machine that has **only ever** been skipped has no result, so it is not a
+machine and raises no finding. It is listed apart as "tried, never measured":
+see [Run status records](HTTP-API#run-status-records).
 
 The `info` rules — the three above, `unstable_run`, `firmware_behind_peers` and
 `firmware_old` — are hidden by default: `report --all`, or **Show N

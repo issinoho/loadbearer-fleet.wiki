@@ -167,6 +167,8 @@ server.** The `--output` file is still on disk. It wins over `--fail-under`'s
 | No token given at all | `--upload needs a token: pass --upload-token-file FILE, set LOADBEARER_UPLOAD_TOKEN…` — before the benchmark runs. | 1 |
 | A key in the URL (`…/api/upload?key=…`) | Refused before the benchmark runs. | 1 |
 
+**Skipped runs.** From 0.12.0 the same endpoint also takes the short record a loadbearer release after 1.8.1 posts when a scheduled run is skipped, on battery or busy. A server older than 0.12.0 answers that `400`, so upgrade the server before the machines. What the server does with it is in [Run status records](HTTP-API#run-status-records).
+
 On the server side, `loadbearer_fleet_ingest_tokens_refused_total{reason}`
 counts unknown and expired tokens, and the log says so at most once a minute
 — see [Metrics](Metrics).

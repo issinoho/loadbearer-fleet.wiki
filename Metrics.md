@@ -49,6 +49,7 @@ unreachable increments both.
 | --- | --- | --- |
 | `machines` | gauge | Machines in the index. |
 | `runs` | gauge | Result files indexed. |
+| `machines_unmeasured` | gauge | **0.12.0.** Machines that have told the server a scheduled run was skipped and have never been measured. Not counted in `machines`, which counts machines with a result. Not a finding. |
 | `machines_flagged` | gauge | Machines carrying at least one warning or critical finding, **whether or not anybody has acknowledged, snoozed or suppressed it**. Counts **machines, not findings** — one machine can raise several, and the number you report upwards is how many need attention. |
 | `machines_flagged_live` | gauge | The same, counting only findings nobody has quieted. What the dashboard's headline shows. |
 | `machines_by_grade` | gauge | Labelled `grade="S".."F"`, and `grade="unrecognised"` if a result carries a grade this build does not know. Against the reference baseline, so it tracks the age of the estate as much as its condition. |
@@ -104,6 +105,7 @@ list with `report --json` or `?flag=`.
 | `scans_total` | Folder scans attempted since startup. |
 | `scan_failures_total` | Scans that could not be completed at all — an unreachable share, rather than one unreadable file. |
 | `uploads_total` | Results accepted through `POST /api/upload` since startup, new or already indexed. Zero on an estate that collects through a share, which is the normal case. |
+| `status_records_total` | **0.12.0.** [Run status records](HTTP-API#run-status-records) accepted through `POST /api/upload` since startup, whether or not each replaced the one held. Counted apart from `uploads_total`. |
 | `uploads_rate_limited_total` | Submissions refused for going too fast. Nothing here is routine: steadily above zero is a client in a loop, or a credential worth revoking. |
 | `ingest_tokens_refused_total` | Labelled `reason="unknown"/"expired"`. Submissions refused because their [ingest token](HTTP-API#ingest-tokens) was not accepted — a revoked, mistyped or foreign token, or a rotation nobody carried out. Either rising means machines whose results are not arriving. |
 | `notifications_total` | Labelled `event="findings.critical"/"digest"` and `result="sent"/"failed"/"dropped"`. Webhook deliveries since startup — see [Notifications](Notifications). `failed` is a receiver that refused or never answered, after three tries; `dropped` is an event never sent because too many were already waiting. Every combination is present and zero when no webhook is configured, so an alert on `failed` has a series to watch before the first failure. A `failed` that rises means alerts are not reaching anybody, which is worth an alert of its own through some other route. |

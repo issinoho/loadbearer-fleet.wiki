@@ -32,7 +32,7 @@ a reverse proxy in front of it.
 | `GET` | `/api/suppressions` | viewer | The suppression rules the caller may see. See [below](#suppression-rules). |
 | `POST` | `/api/suppressions` | **admin** | Make a suppression rule. `201` with the rule. See [below](#suppression-rules). |
 | `DELETE` | `/api/suppressions/{id}` | **admin** | Remove a suppression rule. `204`. See [below](#suppression-rules). |
-| `POST` | `/api/upload` | **contributor**, or an ingest token | Submit one result document. The only endpoint a token is accepted on. See [below](#submitting-a-result). |
+| `POST` | `/api/upload` | **contributor**, or an ingest token | Submit one result document, or one [run status record](#run-status-records). The only endpoint a token is accepted on. See [below](#submitting-a-result). |
 | `POST` | `/api/rescan` | **admin** | Re-reads the collection folder and returns what the scan found. `403` for anyone else. |
 | `GET` | `/metrics` | bearer token | Prometheus exposition. Off unless `[metrics] enabled = true`; `404` while it is off. See [Metrics](Metrics). |
 | `GET` | `/auth/login` | anyone | Starts the OIDC redirect. `?next=` is honoured only if it stays on this site. |
@@ -68,6 +68,7 @@ row, because the dashboard is just calling them. (`/api/machine/{key}`,
 | `cpu` | `cpu=<CPU model>` | Only machines whose CPU model is exactly this. |
 | `os` | `os=<OS>` | Only machines whose OS is exactly this. |
 | `lifecycle` | `lifecycle=replace` | Only machines with that [lifecycle verdict](Findings#what-the-findings-lead-to): `replace`, `repair`, `investigate`, `watch` or `keep`. Anything else is a `400` naming the five, rather than an empty fleet. |
+| `posture` | `posture=secure_boot_off` | **0.12.0.** Only machines where that security fact was **read** by the latest run: `secure_boot_off`, `secure_boot_on`, `legacy_bios`, `tpm_absent`, `tpm_present`, `tpm_1.2`, `disk_none_detected` or `disk_encrypted`. A machine whose run did not ask for the fact matches neither side. Anything else is a `400` naming the eight. See [below](#run-os-memory-and-security). |
 
 `model`, `cpu` and `os` are the exact values the [Groups view](#groups-history-and-the-components-tab)
 groups by, so a group can be opened as a filter. An empty value is no filter.
@@ -250,6 +251,38 @@ order the document listed them. Each has `position`, `device`, `interface`,
 never read as zero. `drives` is empty for a run from before loadbearer 1.6.0,
 for one made without admin or root, and for one indexed before 0.10.0 until
 `scan --reindex`.
+
+## Run, OS, memory and security
+
+**0.12.0.** Each machine in `/api/snapshot` and `/api/machine/{key}` carries
+what a loadbearer release after 1.8.1 records. Every field is optional, and
+absent is unknown, never zero.
+
+| Field | Meaning |
+| --- | --- |
+| `os_distro`, `os_version`, `os_build`, `os_edition` | The OS release in parts, from `machine.os_detail`. |
+| `memory_slots`, `memory_populated`, `memory_types` | Slots on the board, slots filled, and the module types present. From `machine.memory`, which a Linux run without root does not have. |
+| `run_uuid`, `run_duration_secs` | The run's own ID and how long its benchmarks took, from `run`. The ID names a run; it does not decide which documents are the same, which is still the content hash. |
+| `run_collect`, `run_elevated` | The opt-in categories the run was asked for (`uptime`, `elevation`, `security`), and whether it was elevated. |
+| `booted_at`, `uptime_secs` | When the machine last booted and how long it had been up **when the run was made**, not now. |
+| `firmware_mode`, `secure_boot`, `tpm_present`, `tpm_version`, `disk_encryption`, `disk_encryption_method` | The security posture, from `machine.security`. |
+
+The posture fields have three states, and they are not the same. **Not asked:**
+the category is not in `run_collect`, and the fields are `null`. This is every
+run from before the option existed. **Asked but unreadable:** the category is
+in `run_collect` and the field is `null`. **Read:** the field has a value. Nothing
+treats "not asked" as off, absent or unencrypted, and `posture=` never matches
+it. `disk_encryption` is `encrypted` or `none_detected`; `none_detected` means no
+dm-crypt under `/`, not "unencrypted", and the CLI does not read it on Windows.
+
+`/api/machine/{key}` adds **`memory_modules`**, one per filled slot, each with
+`position`, `size_bytes`, `type`, `form_factor`, `speed_mts` and
+`configured_speed_mts`, and gives each run in its history `duration_secs` and
+`run_uuid`. A module running below its rated speed is reported, not flagged.
+
+The posture is scoped like everything else: a caller sees it only for machines
+they can see. The only finding drawn from it is
+[`secure_boot_off`](Findings#the-machine).
 
 ## Groups, history and the Components tab
 
@@ -497,7 +530,17 @@ are never prefixed.
 `taken_at`, `age_days`, `runs`, `bios_version`, `bios_date`,
 `worst_drive_wear_pct`, `drive_power_on_hours`, `disk_low_mount`,
 `disk_low_free_pct`, `disk_low_free_bytes` and `overridden_by` (the rule names,
-separated by `; `). Then one `tag:<key>` column for each tag key any machine in
+separated by `; `). **0.12.0** adds twenty-four, after those and before the tags:
+`os_distro`, `os_version`, `os_build`, `os_edition`, `memory_slots`,
+`memory_populated`, `memory_types`, `memory_speed_mts`,
+`memory_configured_speed_mts`, `memory_modules`, `run_duration_secs`,
+`run_uuid`, `run_collect`, `run_elevated`, `booted_at`, `uptime_secs`,
+`firmware_mode`, `secure_boot`, `tpm_present`, `tpm_version`,
+`disk_encryption`, `disk_encryption_method`, `last_skip_at` and
+`last_skip_reason`. In the ten posture columns from `run_collect` on, a cell is
+empty when the run did not ask, `unknown` when it asked and the fact could not
+be read, and `not_applicable` where the fact cannot exist (Secure Boot on a
+legacy-BIOS boot). Then one `tag:<key>` column for each tag key any machine in
 the file carries, sorted by key — the prefix means a tag cannot be mistaken for
 a fixed column, and a scoped caller's file has columns only for keys their
 machines carry.
@@ -634,6 +677,54 @@ answer rather than a failure. Ingest is idempotent by content, so sending the
 same document twice is a question already answered. That makes retrying safe:
 a client that is unsure whether its last attempt landed can simply send again.
 
+### Run status records
+
+**0.12.0.** A loadbearer release after 1.8.1 posts a **run status record** to
+the same endpoint when a scheduled run is skipped because the machine was on
+battery or busy. Before 0.12.0 the endpoint knew only results and answered
+`400`, so an older server refuses the record.
+
+```json
+{
+  "schema": "loadbearer.run-status/1",
+  "timestamp": "2026-11-14T22:00:03Z",
+  "status": "skipped",
+  "reason": "on_battery",
+  "detail": "skipped: the machine is on battery",
+  "hostname": "lab-pc-014",
+  "identity": { "serial": "SN-LAB-0014" },
+  "tags": { "site": "glasgow" }
+}
+```
+
+```json
+{ "outcome": "recorded", "machine_key": "SN-LAB-0014", "hostname": "lab-pc-014" }
+```
+
+Only `schema` and `timestamp` are required. `status` is `skipped` and `reason` is
+`on_battery` or `busy` so far; both are open strings. The record goes through
+every check a result does, tag scope included, and is filed under the key a
+result from that machine gets. It is kept as one file per machine,
+`status-<hash>.json` in `upload_dir`, replaced by a newer record. An older record
+is acknowledged and dropped, and the answer is `recorded` either way. A scan reads
+these files into the index, and `scan --reindex` rebuilds them. A status file is
+not counted as rejected.
+
+What it changes:
+
+- **`last_skip`** on a machine in `/api/snapshot`, with `at`, `reason` and
+  `detail`, only when the record is newer than the machine's latest run. It is
+  in the live view only, never in a reconstructed past week. The machine's
+  [`stale`](Findings#the-data-we-hold) finding says why the last attempt did
+  not measure.
+- **`unmeasured`**, a top-level list in `/api/snapshot` (and `summary.unmeasured`,
+  the count) of machines that have only ever been skipped and have no result.
+  Each has `key`, `hostname`, `tags`, `at`, `reason` and `detail`. It is scoped
+  and filtered with the machines, shows on the Overview as a **Tried, never
+  measured** card when there is one, and is not a finding.
+- **`status_records_total`** and **`machines_unmeasured`** in
+  [Metrics](Metrics).
+
 ### Ingest tokens
 
 The example above is a person's browser session in `curl` clothing. A machine
@@ -724,7 +815,7 @@ the caller:
 | The server has an `upload_dir` | Unset means uploading is off entirely, whatever anybody's role says. `400` |
 | The caller may upload | `contributor` or `admin`, whether that is a person or a token. `403` |
 | The body is `application/json` | A cross-origin form can only send urlencoded, multipart or plain text, so this is the second lock after `SameSite=Lax`. `400` |
-| It parses, and it is in scope | A document that is not a `loadbearer.result/1` is refused in the parser's own words, before a byte of it is written. `400`, or `403` for a scope |
+| It parses, and it is in scope | A document that is neither a `loadbearer.result/1` nor a `loadbearer.run-status/1` is refused in the parser's own words, before a byte of it is written. `400`, `403` for a scope, or `413` for a status record over 64 KB |
 
 The body is capped at **16 MB**, the same limit the scanner applies to a file
 on disk. A result is about 40 KB.

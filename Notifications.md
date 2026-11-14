@@ -162,6 +162,7 @@ before, is what keeps triage out of it:
   if the warning had been acknowledged, because an acknowledgement lapses when
   its finding gets worse.
 - A machine measured for the first time with a critical finding is sent.
+- A **warning** is never sent, so `secure_boot_off` (0.12.0) never reaches the webhook. The digest counts it among the warnings and does not name the machine. A machine that has only ever been skipped, ["tried, never measured"](HTTP-API#run-status-records), is no finding and in neither.
 - A finding a [threshold](Findings#different-lines-for-some-machines) change
   makes critical is **not** sent as news: the first scan after a restart is
   already judged by the new lines. It is in the next digest.
