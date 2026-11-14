@@ -255,7 +255,7 @@ for one made without admin or root, and for one indexed before 0.10.0 until
 ## Run, OS, memory and security
 
 **0.12.0.** Each machine in `/api/snapshot` and `/api/machine/{key}` carries
-what a loadbearer release after 1.8.1 records. Every field is optional, and
+what loadbearer 1.9.0 or later records. Every field is optional, and
 absent is unknown, never zero.
 
 | Field | Meaning |
@@ -679,7 +679,7 @@ a client that is unsure whether its last attempt landed can simply send again.
 
 ### Run status records
 
-**0.12.0.** A loadbearer release after 1.8.1 posts a **run status record** to
+**0.12.0.** loadbearer 1.9.0 or later posts a **run status record** to
 the same endpoint when a scheduled run is skipped because the machine was on
 battery or busy. Before 0.12.0 the endpoint knew only results and answered
 `400`, so an older server refuses the record.
@@ -721,7 +721,10 @@ What it changes:
   the count) of machines that have only ever been skipped and have no result.
   Each has `key`, `hostname`, `tags`, `at`, `reason` and `detail`. It is scoped
   and filtered with the machines, shows on the Overview as a **Tried, never
-  measured** card when there is one, and is not a finding.
+  measured** card when there is one, and is not a finding. `report` prints one
+  line for them, with the count and no names, under the count of machines that
+  need attention; `report --json` carries the list. The printed report in the
+  browser (`#/report`) does not list them.
 - **`status_records_total`** and **`machines_unmeasured`** in
   [Metrics](Metrics).
 

@@ -24,7 +24,7 @@ Every name below is prefixed `loadbearer_fleet_`.
 | --- | --- |
 | `scan_last_success_timestamp_seconds` | **Collection has stopped.** The failure that hides every other one, because a dashboard full of yesterday's green looks exactly like a healthy estate. |
 | `newest_run_age_seconds` | The **machines** have stopped reporting — a different fault from this service having stopped reading, and it needs a different person to fix it. Absent while the index holds no run. |
-| `scan_files_rejected` | Something is writing files this cannot parse. One is a truncated upload; a hundred is a broken collector. |
+| `scan_files_rejected` | Something is writing files this cannot parse. One is a truncated upload; a hundred is a broken collector. A run status record's `status-<hash>.json` file is not a rejected file and is not counted here. |
 
 **Alert on absence as well as age.** The four `scan_*` detail metrics —
 `scan_last_success_timestamp_seconds`, `scan_files_seen`,

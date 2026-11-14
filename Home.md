@@ -44,6 +44,32 @@ length; this is where they are, and where the lookup material for each lives.
 | **Machines** | A sortable table, and a drilldown per machine. | [`/api/machine/{key}`](HTTP-API#endpoints) |
 | **Compare** | Two to four runs head to head. | [Comparing runs](HTTP-API#comparing-runs) |
 
+**0.12.0 additions.** The filter row has a **Security** select: Secure Boot off
+or on, legacy BIOS boot, no TPM exposed, TPM present, TPM 1.2, and, on Linux,
+no dm-crypt detected under `/` or root on dm-crypt. It is offered only when a
+machine in view has a run that asked for `--collect security`, or when a link
+sets it. Each option matches only machines whose latest run **read** that fact,
+so a machine that was not asked is on neither side of it, and an empty result
+says so. It is `posture=` in the address and [the API](HTTP-API#filtering).
+
+On a machine's page, **Security** and **Uptime** are shown only when that run
+asked for them, and each says "not reported" for what could not be read.
+**Uptime** is as of the run, not a live count, and reads "last restarted" on
+Windows and "booted" elsewhere. **Memory** gives the slots filled and the
+modules, with a table below when there are more than two kinds; **OS** adds
+edition, version and build the OS text does not already say. **Measured** adds
+`took` for how long the run took, and `elevated` or `not elevated` where the run
+asked for elevation. **Last attempt** appears only when a skipped run is newer
+than the latest result. A machine whose run did not ask shows none of the
+asked-for lines, and one quiet line says which `--collect` adds them if another
+machine in view did.
+
+The Overview gains a **Tried, never measured** card, only when a machine has
+told the server a run was skipped and has no result yet. It lists up to twenty
+by hostname (or key), newest first, each with when and why it was skipped, and
+says how many there are if more. It is not a finding, and the printed report
+leaves it out.
+
 A finding can be acknowledged, snoozed or suppressed from the dashboard by
 people with the right role: [what each does](Findings#acknowledge-snooze-suppress).
 **Download CSV** on the Machines tab and on the findings queue saves what is on

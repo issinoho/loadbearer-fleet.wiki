@@ -42,8 +42,8 @@ or root. They are empty for runs indexed before 0.10.0 until `scan --reindex`.
 `disk_nearly_full` reads `machine.disks`, so it works on results from any
 version.
 
-`secure_boot_off` needs a run made with `--collect security`, from a loadbearer
-release after 1.8.1. It is raised only when Secure Boot was **read** as off on a
+`secure_boot_off` needs a run made with `--collect security`, from loadbearer
+1.9.0 or later. It is raised only when Secure Boot was **read** as off on a
 UEFI boot. A run that did not ask, a run that could not read it, a legacy-BIOS
 boot, and "off" beside a firmware mode that is missing or unknown all raise
 nothing. The detail says where the value comes from (`UEFISecureBootEnabled` in
@@ -54,7 +54,9 @@ or kernels, so [suppress it](#acknowledge-snooze-suppress) for those by machine
 or by tag. It has no threshold and no part in the lifecycle verdict. It is the
 only finding drawn from the security posture: no TPM, no dm-crypt detected and a
 long uptime raise nothing. It is never sent to the critical webhook, and the
-digest counts it among the warnings without naming the machine.
+digest counts it among the warnings without naming the machine. `report` lists it
+by machine like any other warning, and `report --json` carries it in `flags` with
+the machine's key and hostname.
 
 `component_weak` is the one worth reading carefully: a failing SSD in an
 otherwise healthy laptop is a part to replace rather than a machine to retire,

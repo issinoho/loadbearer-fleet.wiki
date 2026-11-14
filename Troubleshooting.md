@@ -342,6 +342,10 @@ what makes retrying safe. Ingest is idempotent **by content**: the same bytes
 are the same run. A genuinely new run — even from the same machine a minute
 later — has a different hash and lands as `added`.
 
+A [run status record](HTTP-API#run-status-records) gets a different answer,
+`recorded`, whether or not it replaced the one the server held. It never says
+`already indexed` or `added`, and a client should treat `recorded` as success.
+
 ## Acknowledging findings
 
 ### There is no Acknowledge or Snooze button
@@ -433,7 +437,7 @@ index that is empty until its first scan does not wipe them.
 
 ### A machine looks stale but its collector is running
 
-From 0.12.0, a loadbearer release after 1.8.1 tells the server when a scheduled run is skipped because the machine was on battery or busy. The machine's `stale` finding then says the collector is running and why the last attempt did not measure, and its page shows a *Last attempt* line. A machine that has only ever been skipped is listed as "tried, never measured" on the Overview. Nothing is wrong with the collector in either case; the machine was not in a state to be measured. See [Run status records](HTTP-API#run-status-records).
+From 0.12.0, loadbearer 1.9.0 or later tells the server when a scheduled run is skipped because the machine was on battery or busy. The machine's `stale` finding then says the collector is running and why the last attempt did not measure, and its page shows a *Last attempt* line. A machine that has only ever been skipped is listed as "tried, never measured" on the Overview. Nothing is wrong with the collector in either case; the machine was not in a state to be measured. See [Run status records](HTTP-API#run-status-records).
 
 ### Drives, disks and firmware are empty for machines I already had
 
@@ -509,7 +513,11 @@ loadbearer-fleet forget PC-01
 
 That is the point of `forget`, and it also removes the machine's archived
 documents, and clears its acknowledgements and snoozes and any suppression rule
-that names it. If the hostname matches more than one machine — hostnames get
+that names it. It removes the machine's [run status
+record](HTTP-API#run-status-records) too, and a machine that was only ever
+skipped can be forgotten by hostname or key like any other. The
+`status-<hash>.json` file in `upload_dir` is not deleted, and `forget` lists it
+as still present, since the next scan would read it again. If the hostname matches more than one machine — hostnames get
 reissued — it refuses and lists them, and you pass the machine key from the
 drilldown instead.
 
