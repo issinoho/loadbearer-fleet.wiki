@@ -451,6 +451,15 @@ re-reads every document and is safe to repeat. They also need loadbearer 1.6.0
 or later on the machine, and the drive health counters need it run with admin or
 root. The same goes for the OS release, memory layout and run details from 0.12.0. The uptime and security posture appear only where a run was made with `--collect uptime,elevation,security`; a machine that did not ask shows nothing of them.
 
+### A Windows machine says "disk encryption not read on Windows"
+
+**0.14.0.** The run asked for `--collect security` but could not read BitLocker.
+Either it was not elevated, or it was made by a loadbearer older than 1.11.0,
+which does not read BitLocker at all. From loadbearer 1.11.0 an elevated run
+(an administrator's prompt, or a SYSTEM scheduled task) reads it. It is not
+"not encrypted": a machine that could not be read is never counted as
+unencrypted and never raises `disk_not_encrypted`.
+
 ### `no machines need attention` and you don't believe it
 
 Check `scan_failures_total` and the log. A folder that cannot be read fails

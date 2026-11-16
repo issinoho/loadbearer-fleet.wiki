@@ -1,6 +1,6 @@
 # Findings
 
-Every rule the red-flag engine has — twenty-two — what fires it, and what it is
+Every rule the red-flag engine has — twenty-four — what fires it, and what it is
 asking you to do about it. The [README](https://github.com/issinoho/loadbearer-fleet#three-queues-not-one-wall-of-red)
 explains why they are split into three queues; this is the catalogue.
 
@@ -26,6 +26,8 @@ A hardware decision: repair, replace, reassign.
 | `component_weak` | `warning` | disk graded D on an otherwise B machine | A **graded** component is at D or F and at least two grades below the machine overall. Network and GPU are excluded, because loadbearer deliberately keeps them out of the grade. This is also what the **weak** mark in the Components tab's heatmap shows: a cell is marked by the same rule that raises this finding, so a cell never looks fine on a machine carrying it. |
 | `battery_worn` | `warning` | Battery at 62% of design capacity | Full-charge capacity is below `battery_health_pct` of design. |
 | `secure_boot_off` | `warning` | Secure Boot is off | The machine booted through UEFI and its latest run read Secure Boot as off. **0.12.0.** |
+| `disk_not_encrypted` | `warning` | The system drive is not encrypted | The latest run read the Windows system volume as not encrypted, BitLocker's own answer on an elevated run. **0.14.0.** |
+| `disk_protection_off` | `warning` | BitLocker protection is off | The latest run read an encrypted or partly encrypted system volume with BitLocker protection off: suspended. **0.14.0.** |
 | `drive_failing` | `critical` | *drive* is reporting a critical warning | A drive's own health log has a critical-warning flag set — spare exhausted, overheating, reliability degraded, gone read-only. That is the drive saying it is in trouble, not an inference from a slow run. **0.10.0.** |
 | `drive_media_errors` | `warning` | *drive* has recorded N media error(s) | A drive has recorded at least one media error: a read it could not correct. A healthy drive's count is zero and stays there. **0.10.0.** |
 | `drive_worn` | `warning`, `critical` at 100% | *drive* has used N% of its rated endurance, or *drive* is down to N% spare capacity | A drive has used at least `drive_wear_pct` of its rated endurance, or has fewer than `drive_spare_pct` of its spare blocks left. Critical once the endurance used reaches 100%. The endurance figure is the vendor's estimate, not a failure prediction. A drive that reports no wear or spare figure — most hard disks, some SATA SSDs — is never guessed at. **0.10.0.** |
@@ -52,11 +54,30 @@ confirm it on the machine (`Confirm-SecureBootUEFI`, `mokutil --sb-state`).
 Off is sometimes deliberate, on lab and build machines and for unsigned drivers
 or kernels, so [suppress it](#acknowledge-snooze-suppress) for those by machine
 or by tag. It has no threshold and no part in the lifecycle verdict. It is the
-only finding drawn from the security posture: no TPM, no dm-crypt detected and a
+first finding drawn from the security posture: no TPM, no dm-crypt detected and a
 long uptime raise nothing. It is never sent to the critical webhook, and the
 digest counts it among the warnings without naming the machine. `report` lists it
 by machine like any other warning, and `report --json` carries it in `flags` with
 the machine's key and hostname.
+
+**0.14.0.** `disk_not_encrypted` and `disk_protection_off` are drawn from the same
+posture. They need a run made with `--collect security` from loadbearer 1.11.0 or
+later, **elevated**, because that is the only way the CLI reads BitLocker on
+Windows. `disk_not_encrypted` fires when the latest run read the system volume
+as `not_encrypted`. It does not fire for `none_detected` (on Linux other kinds of
+encryption are not looked for), for `partly_encrypted` (encryption is on its way
+on or off), for a run that did not ask or asked and was not elevated, or for a
+value this build does not know. `disk_protection_off` fires when the latest run
+read an encrypted or partly encrypted system volume with BitLocker protection
+`off`: BitLocker is suspended, so the volume is encrypted but its key is
+available without the protector. It does not fire with protection on, beside
+`not_encrypted`, or where protection was not read. The detail of each says the
+value comes from `Win32_EncryptableVolume` as loadbearer recorded it, and that
+`manage-bde -status C:` confirms it on the machine. Both can be deliberate, on
+lab machines or around a firmware update, so [suppress them](#acknowledge-snooze-suppress)
+for those by machine or by tag. Neither has a threshold or a part in the
+lifecycle verdict, and neither is sent to the critical webhook; the digest counts
+them among the warnings without naming the machine.
 
 `component_weak` is the one worth reading carefully: a failing SSD in an
 otherwise healthy laptop is a part to replace rather than a machine to retire,

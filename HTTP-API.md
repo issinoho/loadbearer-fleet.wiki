@@ -68,7 +68,7 @@ row, because the dashboard is just calling them. (`/api/machine/{key}`,
 | `cpu` | `cpu=<CPU model>` | Only machines whose CPU model is exactly this. |
 | `os` | `os=<OS>` | Only machines whose OS is exactly this. |
 | `lifecycle` | `lifecycle=replace` | Only machines with that [lifecycle verdict](Findings#what-the-findings-lead-to): `replace`, `repair`, `investigate`, `watch` or `keep`. Anything else is a `400` naming the five, rather than an empty fleet. |
-| `posture` | `posture=secure_boot_off` | **0.12.0.** Only machines where that security fact was **read** by the latest run: `secure_boot_off`, `secure_boot_on`, `legacy_bios`, `tpm_absent`, `tpm_present`, `tpm_1.2`, `disk_none_detected` or `disk_encrypted`. A machine whose run did not ask for the fact matches neither side. Anything else is a `400` naming the eight. See [below](#run-os-memory-and-security). |
+| `posture` | `posture=secure_boot_off` | **0.12.0.** Only machines where that security fact was **read** by the latest run: `secure_boot_off`, `secure_boot_on`, `legacy_bios`, `tpm_absent`, `tpm_present`, `tpm_1.2`, `disk_none_detected` or `disk_encrypted`; **0.14.0** adds `disk_not_encrypted`, `disk_partly_encrypted` and `disk_protection_off`, eleven in all, and `disk_encrypted` now also takes in an encrypted BitLocker volume. A machine whose run did not ask for the fact matches neither side. Anything else is a `400` naming the eleven. See [below](#run-os-memory-and-security). |
 
 `model`, `cpu` and `os` are the exact values the [Groups view](#groups-history-and-the-components-tab)
 groups by, so a group can be opened as a filter. An empty value is no filter.
@@ -266,6 +266,7 @@ absent is unknown, never zero.
 | `run_collect`, `run_elevated` | The opt-in categories the run was asked for (`uptime`, `elevation`, `security`), and whether it was elevated. |
 | `booted_at`, `uptime_secs` | When the machine last booted and how long it had been up **when the run was made**, not now. |
 | `firmware_mode`, `secure_boot`, `tpm_present`, `tpm_version`, `disk_encryption`, `disk_encryption_method` | The security posture, from `machine.security`. |
+| `disk_encryption_cipher`, `disk_protection` | **0.14.0.** BitLocker's cipher (`xts-aes-256`, `hardware`, …) and its protection, `on` or `off`; `off` on an encrypted volume is BitLocker suspended. Windows only, from `machine.security`. |
 
 The posture fields have three states, and they are not the same. **Not asked:**
 the category is not in `run_collect`, and the fields are `null`. This is every
@@ -273,7 +274,13 @@ run from before the option existed. **Asked but unreadable:** the category is
 in `run_collect` and the field is `null`. **Read:** the field has a value. Nothing
 treats "not asked" as off, absent or unencrypted, and `posture=` never matches
 it. `disk_encryption` is `encrypted` or `none_detected`; `none_detected` means no
-dm-crypt under `/`, not "unencrypted", and the CLI does not read it on Windows.
+dm-crypt under `/`, not "unencrypted". **0.14.0** adds `not_encrypted`, which
+is definitive, and `partly_encrypted` (encryption or decryption in progress or
+paused), both Windows only, and the method `bitlocker`. The CLI reads BitLocker
+from loadbearer 1.11.0, on an elevated run made with `--collect security`; an
+unelevated Windows run, or one from an older loadbearer, is asked but unreadable,
+and is never counted as unencrypted. A value this build does not know is shown as
+it is and matches no `posture=` filter.
 
 `/api/machine/{key}` adds **`memory_modules`**, one per filled slot, each with
 `position`, `size_bytes`, `type`, `form_factor`, `speed_mts` and
@@ -281,8 +288,9 @@ dm-crypt under `/`, not "unencrypted", and the CLI does not read it on Windows.
 `run_uuid`. A module running below its rated speed is reported, not flagged.
 
 The posture is scoped like everything else: a caller sees it only for machines
-they can see. The only finding drawn from it is
-[`secure_boot_off`](Findings#the-machine).
+they can see. The findings drawn from it are
+[`secure_boot_off`](Findings#the-machine) and, from 0.14.0, `disk_not_encrypted`
+and `disk_protection_off`.
 
 ## Groups, history and the Components tab
 
@@ -543,10 +551,11 @@ separated by `; `). **0.12.0** adds twenty-four, after those and before the tags
 `run_uuid`, `run_collect`, `run_elevated`, `booted_at`, `uptime_secs`,
 `firmware_mode`, `secure_boot`, `tpm_present`, `tpm_version`,
 `disk_encryption`, `disk_encryption_method`, `last_skip_at` and
-`last_skip_reason`. In the ten posture columns from `run_collect` on, a cell is
-empty when the run did not ask, `unknown` when it asked and the fact could not
+`last_skip_reason`. **0.14.0** adds two more, `disk_encryption_cipher` and
+`disk_protection`, after `disk_encryption_method`. In the twelve posture columns
+from `run_collect` on, a cell is empty when the run did not ask, `unknown` when it asked and the fact could not
 be read, and `not_applicable` where the fact cannot exist (Secure Boot on a
-legacy-BIOS boot). Then one `tag:<key>` column for each tag key any machine in
+legacy-BIOS boot; the cipher and protection where nothing is encrypted, or on Linux). Then one `tag:<key>` column for each tag key any machine in
 the file carries, sorted by key — the prefix means a tag cannot be mistaken for
 a fixed column, and a scoped caller's file has columns only for keys their
 machines carry.
