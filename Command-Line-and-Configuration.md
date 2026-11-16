@@ -70,7 +70,7 @@ Machines that have only ever reported a skipped run have no result, so they are 
 
 | Option | What it does |
 | --- | --- |
-| `--json` | Emit the whole snapshot as JSON — the same shape the web UI will consume, so what the dashboard shows can be diffed and scripted. |
+| `--json` | Emit the whole snapshot as JSON — the same shape the web UI consumes, so what the dashboard shows can be diffed and scripted. |
 | `--all` | Show informational flags too, and the findings somebody has acknowledged, snoozed or suppressed, each with what was said. Off by default: on a small or varied estate almost every machine carries an informational flag, and burying two critical findings under forty notices is how a dashboard stops being read. |
 | `--by <DIMENSION>` | Group the machines instead: `model`, `cpu`, `os`, or `tag:<key>` for one of the tags the deployment tool passed (`tag:site`). Each group is compared by the median of its members' standing against identical machines, not by raw score — so a site with old hardware is not mistaken for a site with a problem. With `--json`, the same document `/api/groups` sends. |
 | `--changes <WEEKS>` | What changed since 1, 4 or 13 weeks ago (1 if no number is given): findings new, resolved, worse or eased, machines added, grades moved. The past is reconstructed from the runs the index already holds — each machine as it was last measured by then, judged by today's rules — so it needs nothing recorded in advance. With `--json`, the same document `/api/changes` sends; `--all` lists informational changes too. |

@@ -135,7 +135,7 @@ tells you is safe to delete. Off until `[server] upload_dir` is set.
   the threat model, what is and isn't covered by tests, and the by-design
   behaviour worth knowing before you report it.
 - **[CONTRIBUTING.md](https://github.com/issinoho/loadbearer-fleet/blob/main/CONTRIBUTING.md)** —
-  the four checks, the project layout, and the decisions that are decisions
+  the checks, the project layout, and the decisions that are decisions
   rather than accidents.
 
 ## Three things that explain most of the design

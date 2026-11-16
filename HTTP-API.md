@@ -552,7 +552,8 @@ separated by `; `). **0.12.0** adds twenty-four, after those and before the tags
 `firmware_mode`, `secure_boot`, `tpm_present`, `tpm_version`,
 `disk_encryption`, `disk_encryption_method`, `last_skip_at` and
 `last_skip_reason`. **0.14.0** adds two more, `disk_encryption_cipher` and
-`disk_protection`, after `disk_encryption_method`. In the twelve posture columns
+`disk_protection`, after `disk_encryption_method` and before `last_skip_at`,
+which makes sixty fixed columns in all. In the twelve posture columns
 from `run_collect` on, a cell is empty when the run did not ask, `unknown` when it asked and the fact could not
 be read, and `not_applicable` where the fact cannot exist (Secure Boot on a
 legacy-BIOS boot; the cipher and protection where nothing is encrypted, or on Linux). Then one `tag:<key>` column for each tag key any machine in
@@ -821,7 +822,7 @@ failed upload exits `4`, with `--output` already written. Without `--upload`,
 collecting the file and posting it remains a step your deployment tool owns.
 [Uploading from loadbearer](Uploading-from-loadbearer) walks through it.
 
-**Five things have to be true**, checked in this order — cheapest and least
+**Six things have to be true**, checked in this order — cheapest and least
 revealing first. The first two are answered while only the headers have been
 read, which is what keeps a refusal cheap for the server as well as quick for
 the caller:

@@ -264,7 +264,7 @@ nothing in a result document says so. That is why it is a file of its own.
 | Back it up | **Yes**, with whatever backs up the server. It is kilobytes. |
 | `backup` | `loadbearer-fleet backup <file>` copies it beside the index snapshot, with `.state` before the extension — `fleet-2026-09-10.db` and `fleet-2026-09-10.state.db` — and says how many acknowledgements, snoozes and rules it holds. It refuses to overwrite either file. |
 | Restore | Stop the service, put the snapshot where `index` points and the `.state` copy where `state` points, delete any `-wal` and `-shm` beside the index, start. |
-| `forget` | Also clears that machine's acknowledgements and snoozes, and its own suppression rules. |
+| `forget` | Also clears that machine's acknowledgements and snoozes, and its own suppression rules. It removes the machine's run status record too, and finds a machine that was only ever skipped. |
 | Created | Empty, when `serve` first starts. `report` and `backup` only read it. |
 | Version | A release that cannot read the version it finds **refuses to start** and says so, rather than begin empty and quietly un-acknowledge every finding. Run the release that wrote it, or restore the copy `backup` took before the upgrade. |
 | Writable | By the service account. `service preflight` checks its directory, and the generated unit lists it in `ReadWritePaths`. |
@@ -277,7 +277,7 @@ nothing in a result document says so. That is why it is a file of its own.
 **Take a `backup` before upgrading**, and keep the state file in whatever backs
 up the server: it is the one file here that cannot be regenerated. If the new
 release refuses what it finds, the copy is there. Drive, BIOS and volume details
-for runs already indexed fill in on `scan --reindex`. So do the OS release, memory layout, run, uptime and security details added in 0.12.0; the index gains its new columns and tables when it is opened, with no format change.
+for runs already indexed fill in on `scan --reindex`. So do the OS release, memory layout, run, uptime and security details added in 0.12.0, and the BitLocker cipher and protection added in 0.14.0; the index gains its new columns and tables when it is opened, with no format change, and the run status records of 0.12.0 are read into their own table on the first scan.
 
 ```bash
 sudo systemctl stop loadbearer-fleet
@@ -314,7 +314,7 @@ of the archive, so it upgrades an install of any version — first used for
 curl -fsSLO https://raw.githubusercontent.com/issinoho/loadbearer-fleet/main/scripts/upgrade.sh
 chmod +x upgrade.sh
 sudo ./upgrade.sh          # the latest release
-sudo ./upgrade.sh 0.8.1    # or a given one
+sudo ./upgrade.sh 0.14.0   # or a given one
 ```
 
 It downloads the Linux archive and checks it against the release's
